@@ -1,0 +1,73 @@
+---
+import Icon from '../components/ui/Icon.astro';
+import PageHead from '../components/ui/PageHead.astro';
+import Base from '../layouts/Base.astro';
+import { ACCESS_STATUS, SOURCE_KIND, SOURCE_KIND_KEYS } from '../domain/vocab.ts';
+import { formatStamp } from '../lib/format.ts';
+import { listSources } from '../server/queries/documents.ts';
+const all = await listSources();
+const open = all.filter((s) => s.accessStatus === 'open').length;
+const blocked = all.filter((s) => s.accessStatus === 'blocked').length;
+const ICON = { open: ['check', 'text-good'], blocked: ['lock', 'text-warn'], unreachable: ['alert', 'text-bad'], unknown: ['clock', 'text-ink-3'] } as const;
+---
+
+<Base title="Where records come from" description="Every source this platform reads, what it holds, whether it lets software in, and its limits.">
+  <PageHead
+    title="Where records come from"
+    lead={`${all.length} sources. ${open} let our reader in. ${blocked} refuse automated access, and we do not work around that.`}
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Sources' }]}
+  />
+  <div class="shell">
+    <p class="max-w-[68ch] text-ink-2">
+      When an official site refuses automated access, a person downloads its documents in a browser and adds them by hand. Until then, records that would come
+      from it are missing here. A missing record is not evidence of anything.
+    </p>
+    {SOURCE_KIND_KEYS.filter((k) => all.some((s) => s.kind === k)).map((k) => (
+      <section class="pt-12">
+        <h2>{SOURCE_KIND[k]}</h2>
+        <ul class="mt-4">
+          {all
+            .filter((s) => s.kind === k)
+            .map((s) => {
+              const [icon, tone] = ICON[s.accessStatus];
+              return (
+                <li id={s.slug} class="grid gap-x-12 gap-y-3 border-t border-line py-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+                  <div>
+                    <h3>
+                      <a href={s.url} rel="noopener external">
+                        {s.name}
+                      </a>
+                    </h3>
+                    <p class="mt-1">{s.holds}</p>
+                    {s.limitations && <p class="mt-2 text-[0.9375rem] text-ink-2">Limits: {s.limitations}</p>}
+                    {s.license && <p class="mt-1 text-sm text-ink-3">Terms: {s.license}</p>}
+                  </div>
+                  <div class="text-sm">
+                    <p class:list={['chip', tone]}>
+                      <Icon name={icon} size={16} />
+                      {ACCESS_STATUS[s.accessStatus].label}
+                    </p>
+                    <p class="mt-1 text-ink-2">{ACCESS_STATUS[s.accessStatus].plain}</p>
+                    <p class="mt-1 text-ink-3">{s.lastCheckedAt ? `Checked ${formatStamp(s.lastCheckedAt)}` : 'Not checked yet'}</p>
+                    <p class="mt-1">
+                      <a href={`/documents?source=${s.slug}`}>Documents from here</a>
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+        </ul>
+      </section>
+    ))}
+    <section class="pt-12">
+      <h2>Map outlines</h2>
+      <p class="mt-3 max-w-[68ch]">
+        Region outlines come from{' '}
+        <a href="https://github.com/faeldon/philippines-json-maps" rel="noopener external">
+          philippines-json-maps
+        </a>{' '}
+        by James Faeldon (MIT license), based on the Philippine Statistics Authority’s geographic codes. We simplified them.
+      </p>
+    </section>
+  </div>
+</Base>

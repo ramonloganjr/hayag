@@ -1,0 +1,217 @@
+---
+import { z } from 'zod';
+import CitizenshipCard from '../components/ui/CitizenshipCard.astro';
+import Empty from '../components/ui/Empty.astro';
+import Filters from '../components/ui/Filters.astro';
+import PageHead from '../components/ui/PageHead.astro';
+import Select from '../components/ui/Select.astro';
+import Base from '../layouts/Base.astro';
+import { CITIZENSHIP_FINDING, CITIZENSHIP_FINDING_KEYS } from '../domain/vocab.ts';
+import { formatDate, formatInt, plural } from '../lib/format.ts';
+import { citationsFor } from '../server/citations.ts';
+import { readQuery, text } from '../server/http.ts';
+import { listDocuments } from '../server/queries/documents.ts';
+import { awaitingReview, listCitizenship } from '../server/queries/findings.ts';
+import { publicReviewHistory } from '../server/review.ts';
+
+const viewer = Astro.locals.viewer;
+const q = readQuery(Astro.url, z.object({ finding: z.enum(CITIZENSHIP_FINDING_KEYS).optional(), country: text }));
+const [records, all, rulings, laws, waiting] = await Promise.all([
+  listCitizenship(q, viewer),
+  listCitizenship({}, viewer),
+  listDocuments({ topic: 'citizenship', kind: 'decision', per: 40 }, viewer),
+  listDocuments({ topic: 'citizenship', kind: 'statute', per: 12 }, viewer),
+  awaitingReview(),
+]);
+const refs = records.map((r) => ({ type: 'citizenship' as const, id: r.record.id }));
+const [cites, reviews] = await Promise.all([citationsFor(refs), publicReviewHistory(refs)]);
+const countries = [...new Set(all.map((r) => r.record.country).filter((c) => c !== null))].sort();
+
+const RULES = [
+  ['President, vice president, senators and representatives', 'Must be natural-born Filipino citizens.', '1987 Constitution, Articles VI and VII'],
+  [
+    'Governors, mayors and other local officials',
+    'Must be Filipino citizens. The Supreme Court reads the ban on “dual citizenship” in the Local Government Code as a ban on dual allegiance.',
+    'Local Government Code, Section 40(d)',
+  ],
+  [
+    'Anyone who regained Filipino citizenship after becoming a citizen elsewhere',
+    'Must personally swear off every foreign citizenship before running for elective office.',
+    'Republic Act No. 9225, Section 5(2)',
+  ],
+  [
+    'Appointed officials who regained Filipino citizenship',
+    'Must swear allegiance to the Republic and give up their oath to the other country.',
+    'Republic Act No. 9225, Section 5(3)',
+  ],
+] as const;
+---
+
+<Base
+  title="Citizenship of public officials"
+  description="What Philippine law requires of officials with foreign citizenship, the Supreme Court rulings that decide it, and documented citizenship records of officials."
+>
+  <PageHead
+    title="Citizenship"
+    lead="What the law requires, what the courts have ruled, and what is documented about individual officials."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Citizenship' }]}
+  />
+
+  <section class="border-y border-line bg-wash">
+    <div class="shell grid gap-x-16 gap-y-10 py-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div>
+        <h2>Dual citizenship and dual allegiance are different</h2>
+        <dl class="mt-6 grid gap-5">
+          <div>
+            <dt class="font-semibold">Dual citizenship</dt>
+            <dd class="mt-1 max-w-[58ch] text-ink-2">
+              Two countries each count a person as a citizen because their laws overlap. It can happen at birth, without the person doing anything.
+            </dd>
+          </div>
+          <div>
+            <dt class="font-semibold">Dual allegiance</dt>
+            <dd class="mt-1 max-w-[58ch] text-ink-2">
+              A person owes loyalty to two countries through their own act, such as swearing an oath to both. The Constitution says this is against the national
+              interest.
+            </dd>
+          </div>
+        </dl>
+        <p class="mt-5">
+          <a href="/guides/dual-citizenship">Read the full explanation</a>
+        </p>
+      </div>
+      <div>
+        <h2>What we will not do</h2>
+        <p class="mt-6 max-w-[58ch]">
+          We never conclude that someone holds foreign citizenship because of ancestry, birthplace, residence, property or family.
+        </p>
+        <p class="mt-3 max-w-[58ch] text-ink-2">
+          A citizenship finding here needs a court ruling or an official record, and a person must approve it before it is published. If sources only claim it,
+          we call it an unresolved claim.
+        </p>
+        <p class="mt-5">
+          <a href="/policies/publication">Our publication rules</a>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="shell pt-14">
+    <h2>What the law requires</h2>
+    <div class="table-frame mt-5">
+      <table class="table table-stack" role="table">
+        <thead>
+          <tr role="row">
+            <th scope="col" role="columnheader">
+              Who
+            </th>
+            <th scope="col" role="columnheader">
+              Rule
+            </th>
+            <th scope="col" role="columnheader">
+              Legal basis
+            </th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {RULES.map(([who, rule, basis]) => (
+            <tr role="row">
+              <th scope="row" role="rowheader" class="md:w-1/4">
+                {who}
+              </th>
+              <td role="cell" data-label="Rule">
+                <span>{rule}</span>
+              </td>
+              <td role="cell" data-label="Legal basis">
+                <span>{basis}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-3 text-sm text-ink-2">
+      Full texts:{' '}
+      {laws.rows.map((d, i) => (
+        <>
+          {i > 0 && ', '}
+          <a href={`/documents/${d.slug}`}>{d.docketNo ?? d.title}</a>
+        </>
+      ))}
+    </p>
+  </section>
+
+  <section class="pt-16" id="records">
+    <div class="shell pb-5">
+      <h2>Records about officials</h2>
+    </div>
+    {all.length === 0 ? (
+      <div class="shell">
+        <Empty title="No citizenship records are published yet">
+          <p>
+            {waiting.citizenship
+              ? `${plural(waiting.citizenship, 'record')} ${waiting.citizenship === 1 ? 'is' : 'are'} waiting for a source check, a legal review and an editor’s approval. We do not say who they are about until that is done.`
+              : 'None are waiting for review.'}
+          </p>
+          <p>The court rulings below are public now. Each one links to its full text.</p>
+        </Empty>
+      </div>
+    ) : (
+      <>
+        <Filters label="Filter citizenship records">
+          <Select
+            name="finding"
+            label="Finding"
+            value={q.finding}
+            options={CITIZENSHIP_FINDING_KEYS.map((k) => ({ value: k, label: CITIZENSHIP_FINDING[k].label }))}
+          />
+          <Select name="country" label="Other country" value={q.country} options={countries.map((c) => ({ value: c, label: c }))} />
+        </Filters>
+        <div class="shell pt-6" data-results>
+          <p class="font-semibold" data-count-line>
+            {plural(records.length, 'record')}
+          </p>
+          <div class="mt-6 grid gap-14">
+            {records.map((r) => (
+              <div data-flip-id={r.record.id}>
+                <CitizenshipCard
+                  record={r.record}
+                  person={r.person}
+                  citations={cites.filter((c) => c.recordId === r.record.id)}
+                  review={reviews.get(r.record.id)}
+                />
+              </div>
+            ))}
+            {records.length === 0 && (
+              <Empty title="No record matches those filters">
+                <p>
+                  <a href="/citizenship#records">Show all records</a>
+                </p>
+              </Empty>
+            )}
+          </div>
+        </div>
+      </>
+    )}
+  </section>
+
+  <section class="shell pt-16">
+    <div class="flex flex-wrap items-baseline justify-between gap-4">
+      <h2>Court rulings on citizenship</h2>
+      <span class="text-ink-2">{formatInt(rulings.total)} on file</span>
+    </div>
+    <ol class="mt-5 grid gap-x-14 lg:grid-cols-2">
+      {rulings.rows.map((d) => (
+        <li class="border-t border-line py-4">
+          <a href={`/documents/${d.slug}`} class="font-semibold">
+            {d.title}
+          </a>
+          <p class="mt-1 text-[0.9375rem] text-ink-2">{d.summary}</p>
+          <p class="mt-1 text-sm text-ink-3">
+            {d.docketNo}, {formatDate(d.documentDate)}
+          </p>
+        </li>
+      ))}
+    </ol>
+  </section>
+</Base>

@@ -1,0 +1,106 @@
+---
+import { z } from 'zod';
+import Empty from '../../components/ui/Empty.astro';
+import Field from '../../components/ui/Field.astro';
+import Filters from '../../components/ui/Filters.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Pages from '../../components/ui/Pages.astro';
+import Select from '../../components/ui/Select.astro';
+import Base from '../../layouts/Base.astro';
+import { DOCUMENT_KIND, DOCUMENT_KIND_KEYS } from '../../domain/vocab.ts';
+import { formatDate, plural } from '../../lib/format.ts';
+import { intParam, readQuery, text } from '../../server/http.ts';
+import { documentFacets, isReadable, listDocuments, listSources } from '../../server/queries/documents.ts';
+import { marked } from '../../server/reader.ts';
+
+const viewer = Astro.locals.viewer;
+const q = readQuery(
+  Astro.url,
+  z.object({
+    q: text,
+    kind: z.enum(DOCUMENT_KIND_KEYS).optional(),
+    topic: text,
+    source: text,
+    sort: z.enum(['date', 'title', 'relevance']).optional(),
+    page: intParam,
+  }),
+);
+const [list, facets, sources] = await Promise.all([listDocuments(q, viewer), documentFacets(viewer), listSources()]);
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+---
+
+<Base
+  title="Documents"
+  description="Search the full text of Philippine laws, court decisions and official records on public accountability, with the original source of each."
+>
+  <PageHead
+    title="Documents"
+    lead="Laws, court decisions, rosters and reports behind the records here. You can search inside every law and decision."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Documents' }]}
+  >
+    <p slot="aside">
+      <a href="/datasets">Browse datasets instead</a>
+    </p>
+  </PageHead>
+  <Filters label="Filter documents">
+    <Field name="q" label="Words in the title or text" type="search" value={q.q} autocomplete="off" />
+    <Select name="kind" label="Kind" value={q.kind} options={facets.kinds.map((k) => ({ value: k.kind, label: `${DOCUMENT_KIND[k.kind]} (${k.n})` }))} />
+    <Select name="topic" label="Topic" value={q.topic} options={facets.topics.map((x) => ({ value: x.topic, label: `${cap(x.topic)} (${x.n})` }))} />
+    <Select name="source" label="Source" value={q.source} options={sources.map((s) => ({ value: s.slug, label: s.name }))} />
+    <Select
+      name="sort"
+      label="Order"
+      value={q.sort ?? (q.q ? 'relevance' : 'date')}
+      any={null}
+      options={[
+        ...(q.q ? [{ value: 'relevance', label: 'Best match first' }] : []),
+        { value: 'date', label: 'Newest first' },
+        { value: 'title', label: 'By title' },
+      ]}
+    />
+  </Filters>
+  <section class="shell pt-6" data-results aria-label="Results">
+    <p class="font-semibold" data-count-line>
+      {plural(list.total, 'document')}
+    </p>
+    {list.total === 0 && (
+      <div class="mt-4">
+        <Empty title="No document matches">
+          <p>
+            Try fewer or different words, or <a href="/documents">clear the filters</a>. News articles are searched by title only, because we do not copy them.
+          </p>
+        </Empty>
+      </div>
+    )}
+    <ul class="mt-3">
+      {list.rows.map((d) => (
+        <li class="grid gap-x-12 gap-y-2 border-t border-line py-5 lg:grid-cols-[minmax(0,1fr)_16rem]" data-flip-id={d.id}>
+          <div>
+            <h2 class="text-lg">
+              <a href={`/documents/${d.slug}${q.q && d.excerpt?.includes('⟦') ? `?find=${encodeURIComponent(q.q)}#read` : ''}`}>{d.title}</a>
+            </h2>
+            {d.excerpt?.includes('⟦') ? (
+              <p class="mt-1.5 max-w-[72ch] font-quote text-ink-2">
+                …{marked(d.excerpt).map((x) => (x.on ? <mark class="bg-accent-wash font-semibold text-ink">{x.text}</mark> : x.text))}…
+              </p>
+            ) : (
+              d.summary && <p class="mt-1.5 max-w-[72ch] text-ink-2">{d.summary}</p>
+            )}
+          </div>
+          <div class="text-sm text-ink-2">
+            <p>
+              {DOCUMENT_KIND[d.kind]}
+              {d.docketNo && `, ${d.docketNo}`}
+            </p>
+            <p>{formatDate(d.documentDate ?? d.publishedOn)}</p>
+            <p>
+              {d.source}
+              {!isReadable(d) && ', link only'}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ul>
+    <Pages {...list} noun="documents" />
+  </section>
+</Base>

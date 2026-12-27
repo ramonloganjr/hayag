@@ -1,0 +1,53 @@
+---
+import Empty from '../../components/ui/Empty.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Base from '../../layouts/Base.astro';
+import { formatBytes, formatInt, formatStamp, plural } from '../../lib/format.ts';
+import { listDatasets } from '../../server/queries/datasets.ts';
+const rows = await listDatasets();
+---
+
+<Base
+  title="Datasets"
+  description="Public datasets on Philippine government spending and officials, with their columns, quality checks and every step taken to load them."
+>
+  <PageHead
+    title="Datasets"
+    lead="Public files we have loaded. Each keeps its original, a list of its problems, and every step taken to read it."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Datasets' }]}
+  />
+  <div class="shell">
+    {rows.length === 0 && (
+      <Empty title="No dataset is public yet">
+        <p>Staff load datasets and check their quality before they appear here.</p>
+      </Empty>
+    )}
+    <ul>
+      {rows.map((r) => (
+        <li class="grid gap-x-12 gap-y-3 border-t border-line py-7 lg:grid-cols-[minmax(0,1fr)_16rem]">
+          <div>
+            <h2 class="text-xl">
+              <a href={`/datasets/${r.dataset.slug}`}>{r.dataset.title}</a>
+            </h2>
+            <p class="mt-2 max-w-[70ch] text-ink-2">{r.dataset.description}</p>
+          </div>
+          <div class="text-sm text-ink-2">
+            {r.latest && (
+              <p>
+                {formatInt(r.latest.rowCount ?? 0)} rows, {r.latest.format.toUpperCase()}, {formatBytes(r.latest.byteSize)}
+              </p>
+            )}
+            <p>
+              {plural(r.versions, 'version')}
+              {r.latest && `, last read ${formatStamp(r.latest.retrievedAt)}`}
+            </p>
+            <p>From {r.source.name}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+    <p class="mt-8 max-w-[70ch] text-ink-2">
+      Do you know a public dataset that belongs here? <a href="/corrections?kind=new_document">Send us the link</a>.
+    </p>
+  </div>
+</Base>

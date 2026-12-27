@@ -1,0 +1,293 @@
+---
+import { z } from 'zod';
+import Chart, { type ChartSpec } from '../../components/islands/Chart.tsx';
+import RegionMap from '../../components/islands/RegionMap.tsx';
+import Empty from '../../components/ui/Empty.astro';
+import Field from '../../components/ui/Field.astro';
+import Figure from '../../components/ui/Figure.astro';
+import Filters from '../../components/ui/Filters.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Pages from '../../components/ui/Pages.astro';
+import Select from '../../components/ui/Select.astro';
+import Totals from '../../components/ui/Totals.astro';
+import Base from '../../layouts/Base.astro';
+import { CENTRAL_OFFICE, REGIONS, regionLabel } from '../../domain/regions.ts';
+import { formatInt, formatPeso, formatPesoShort, formatStamp, plural } from '../../lib/format.ts';
+import { intParam, readQuery, text } from '../../server/http.ts';
+import { contractorByKey, contractsVersion, listContracts, statsBy } from '../../server/queries/contracts.ts';
+import { contractMap, yearRows } from '../../server/queries/figures.ts';
+
+const v = await contractsVersion();
+const q = readQuery(
+  Astro.url,
+  z.object({
+    q: text,
+    region: text,
+    year: intParam,
+    workType: text,
+    status: text,
+    contractor: text,
+    sort: z.enum(['budget', 'recent']).optional(),
+    page: intParam,
+  }),
+);
+const vid = v?.version.id;
+const f = { year: q.year, workType: q.workType };
+const [list, years, types, statuses, map, trend, contractor] = vid
+  ? await Promise.all([
+      listContracts(vid, q),
+      statsBy(vid, 'year'),
+      statsBy(vid, 'workType'),
+      statsBy(vid, 'status'),
+      contractMap(vid, { ...(q.year ? { year: q.year } : {}), ...(q.workType ? { workType: q.workType } : {}) }),
+      statsBy(vid, 'year', { region: q.region, workType: q.workType, status: q.status }),
+      q.contractor ? contractorByKey(q.contractor) : null,
+    ])
+  : ([null, [], [], [], null, [], null] as const);
+const narrowed = Boolean(q.q || q.contractor);
+const rows = yearRows([...trend]).filter((r) => r.withBudget > 0);
+const scope = [q.workType, q.region && regionLabel(q.region), q.status].filter(Boolean).join(', ') || 'All contracts';
+const statQuery = new URLSearchParams([...Astro.url.searchParams].filter(([k, x]) => x && ['region', 'workType', 'status'].includes(k))).toString();
+const listQuery = new URLSearchParams([...Astro.url.searchParams].filter(([k, x]) => x && k !== 'page')).toString();
+const spec: ChartSpec = {
+  kind: 'column',
+  unit: 'peso',
+  height: 280,
+  categories: rows.map((r) => String(r.year)),
+  series: [{ name: 'Budget', values: rows.map((r) => r.budget) }],
+};
+const missingBudget = list ? list.total - list.withBudget : 0;
+---
+
+<Base
+  title="Public works contracts"
+  description="Search public works contracts of the Department of Public Works and Highways by place, year, type of work and contractor."
+>
+  <PageHead
+    title="Public works contracts"
+    lead="Contracts the Department of Public Works and Highways listed on its own transparency portal. Search by place, year, type of work or company."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Contracts' }]}
+  />
+  {!v || !list || !map ? (
+    <div class="shell">
+      <Empty title="The contracts dataset is not loaded">
+        <p>An administrator can load it from the datasets page.</p>
+      </Empty>
+    </div>
+  ) : (
+    <>
+      <Filters label="Filter contracts">
+        <Field name="q" label="Place, project or company" type="search" value={q.q} autocomplete="off" />
+        <Select
+          name="workType"
+          label="Type of work"
+          value={q.workType}
+          options={types.toSorted((a, b) => b.contracts - a.contracts).map((r) => ({ value: r.key, label: r.key }))}
+        />
+        <Select
+          name="region"
+          label="Region"
+          value={q.region}
+          options={[...REGIONS.map((r) => ({ value: r.code as string, label: r.name as string })), { value: CENTRAL_OFFICE, label: 'Central Office' }]}
+        />
+        <Select
+          name="year"
+          label="Year"
+          value={q.year ? String(q.year) : undefined}
+          options={years
+            .filter((y) => Number(y.key) > 0)
+            .toReversed()
+            .map((y) => ({ value: y.key, label: y.key }))}
+        />
+        <Select name="status" label="Status" value={q.status} options={statuses.map((s) => ({ value: s.key, label: s.key }))} />
+        <Select
+          name="sort"
+          label="Order"
+          value={q.sort ?? 'budget'}
+          any={null}
+          options={[
+            { value: 'budget', label: 'Largest budget first' },
+            { value: 'recent', label: 'Newest start first' },
+          ]}
+        />
+        {q.contractor && <input type="hidden" name="contractor" value={q.contractor} />}
+      </Filters>
+      <div class="shell pt-7" data-results>
+        {contractor && (
+          <p class="mb-5">
+            Only contracts naming{' '}
+            <a href={`/contractors/${encodeURIComponent(contractor.key)}`}>
+              <strong>{contractor.name}</strong>
+            </a>
+            . <a href="/contracts">Show all contracts</a>
+          </p>
+        )}
+        <Totals
+          items={[
+            { label: 'Contracts found', value: formatInt(list.total) },
+            { label: 'Total budget', value: formatPesoShort(list.budget), note: 'Budgets, not payments' },
+            { label: 'With no budget listed', value: formatInt(missingBudget), note: 'Left out of the total' },
+          ]}
+        />
+        <p class="mt-4 max-w-[75ch] text-sm text-ink-2">
+          Being listed here is not a sign of wrongdoing. The source lists every payment as zero, so this data cannot show what was paid. Copied by{' '}
+          {v.source.name} and read on {formatStamp(v.version.retrievedAt)}. <a href={`/datasets/${v.dataset.slug}`}>About this dataset</a>
+        </p>
+        {list.total === 0 ? (
+          <div class="mt-6">
+            <Empty title="No contract matches">
+              <p>
+                Try fewer words, or <a href="/contracts">clear the filters</a>. Bangsamoro contracts are not in this dataset.
+              </p>
+            </Empty>
+          </div>
+        ) : (
+          <>
+            <div class="mt-8 flex flex-wrap items-baseline justify-between gap-3">
+              <h2 class="text-xl" data-count-line>
+                {plural(list.total, 'contract')}
+              </h2>
+              <a href={`/api/v1/contracts?${listQuery}${listQuery ? '&' : ''}per=100&format=csv`} download class="text-sm">
+                Download first 100 as CSV
+              </a>
+            </div>
+            <div class="table-frame mt-3">
+              <table class="table table-stack" role="table">
+                <thead>
+                  <tr role="row">
+                    <th scope="col" role="columnheader">
+                      Contract
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Contractor
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Region
+                    </th>
+                    <th scope="col" role="columnheader" class="num">
+                      Year
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Status
+                    </th>
+                    <th scope="col" role="columnheader" class="num">
+                      Budget
+                    </th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {list.rows.map((c) => (
+                    <tr role="row" data-flip-id={c.contractNo}>
+                      <th scope="row" role="rowheader" class="md:w-2/5">
+                        <a href={`/contracts/${encodeURIComponent(c.contractNo)}`} class="font-medium">
+                          {c.description}
+                        </a>
+                        <span class="mt-0.5 block text-xs font-normal text-ink-3">{c.contractNo}</span>
+                      </th>
+                      <td role="cell" data-label="Contractor">
+                        <span class="line-clamp-2">{c.contractorRaw ?? <span class="text-ink-3">Not stated</span>}</span>
+                      </td>
+                      <td role="cell" data-label="Region">
+                        <span>{regionLabel(c.regionCode)}</span>
+                      </td>
+                      <td role="cell" data-label="Year" class="num">
+                        <span>{c.year ?? 'Not stated'}</span>
+                      </td>
+                      <td role="cell" data-label="Status">
+                        <span>{c.status ?? 'Not stated'}</span>
+                      </td>
+                      <td role="cell" data-label="Budget" class="num">
+                        <span>{formatPeso(c.budget, true)}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pages page={list.page} pages={list.pages} per={list.per} total={list.total} noun="contracts" />
+          </>
+        )}
+      </div>
+      {!narrowed && (
+        <div class="shell grid gap-16 pt-16">
+          {rows.length > 1 && (
+            <Figure
+              id="by-year"
+              level={2}
+              title="Budgets by year"
+              measure={`Total contract budgets for: ${scope}.`}
+              population="Contracts listed on the department’s transparency portal, as copied by volunteers."
+              period={`${rows[0]!.year} to ${rows.at(-1)!.year}`}
+              source={{ label: v.source.name, href: `/datasets/${v.dataset.slug}` }}
+              method="Philippine pesos, not adjusted for inflation, summed by the year the contract is listed under."
+              missing={`${formatInt(rows.reduce((a, r) => a + r.contracts - r.withBudget, 0))} contracts have no budget and are left out. Years with no budgets at all are not drawn.`}
+              limits="A budget is what was approved, not what was paid. The most recent year may be incomplete."
+              csv={`/api/v1/contracts/stats?by=year${statQuery ? `&${statQuery}` : ''}&format=csv`}
+            >
+              <Chart client:visible spec={spec} label="Contract budgets by year" />
+              <table slot="table" class="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Year</th>
+                    <th scope="col" class="num">
+                      Contracts
+                    </th>
+                    <th scope="col" class="num">
+                      Budget
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr>
+                      <th scope="row">{r.year}</th>
+                      <td class="num">{formatInt(r.contracts)}</td>
+                      <td class="num">{formatPeso(r.budget, true)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Figure>
+          )}
+          <Figure
+            id="by-region"
+            level={2}
+            title="Budgets by region"
+            measure={`Total contract budgets by the region of the implementing office${f.year ? `, ${f.year}` : ''}${f.workType ? `, ${f.workType}` : ''}.`}
+            population="Contracts listed on the department’s transparency portal."
+            period={f.year ? String(f.year) : `${years.filter((y) => Number(y.key) > 0)[0]?.key} to ${years.at(-1)?.key}`}
+            source={{ label: v.source.name, href: `/datasets/${v.dataset.slug}` }}
+            method="Philippine pesos, summed. Colors split the regions into five groups of about equal size."
+            missing={`${map.central ? `${formatInt(map.central.contracts)} contracts worth ${formatPesoShort(map.central.budget)} belong to the Central Office and are not on the map. ` : ''}The Bangsamoro region has no contracts in this dataset.`}
+            limits="Regions differ in area and population, so a larger total does not mean better or worse service. Map outlines are simplified."
+            csv={`/api/v1/contracts/stats?by=region${f.year ? `&year=${f.year}` : ''}${f.workType ? `&workType=${encodeURIComponent(f.workType)}` : ''}&format=csv`}
+          >
+            <RegionMap client:visible data={map.data} unit="peso" label="Contract budgets by region" />
+            <table slot="table" class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Region</th>
+                  <th scope="col" class="num">
+                    Contracts
+                  </th>
+                  <th scope="col" class="num">
+                    Budget
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {map.data.map((d) => (
+                  <tr>
+                    <th scope="row">{d.name}</th>
+                    <td class="num">{formatInt(map.rows.get(d.code)?.contracts ?? 0)}</td>
+                    <td class="num">{d.value === null ? 'No records' : formatPeso(d.value, true)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Figure>
+        </div>
+      )}
+    </>
+  )}
+</Base>

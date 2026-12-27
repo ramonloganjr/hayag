@@ -1,0 +1,114 @@
+---
+import { z } from 'zod';
+import Empty from '../../components/ui/Empty.astro';
+import Field from '../../components/ui/Field.astro';
+import Filters from '../../components/ui/Filters.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Pages from '../../components/ui/Pages.astro';
+import Select from '../../components/ui/Select.astro';
+import Base from '../../layouts/Base.astro';
+import { formatInt, formatPesoShort, plural } from '../../lib/format.ts';
+import { intParam, readQuery, text } from '../../server/http.ts';
+import { listContractors } from '../../server/queries/contracts.ts';
+
+const q = readQuery(Astro.url, z.object({ q: text, sort: z.enum(['count', 'value', 'name']).optional(), page: intParam }));
+const list = await listContractors(q);
+---
+
+<Base
+  title="Public works contractors"
+  description="Companies named in Philippine public works contracts, with the number and budget of the contracts that name them."
+>
+  <PageHead
+    title="Contractors"
+    lead="Companies named in public works contracts. Many contracts are joint ventures, so solo and joint work are counted apart."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Contracts', href: '/contracts' }, { label: 'Contractors' }]}
+  />
+  <Filters label="Filter contractors">
+    <Field name="q" label="Company name or license number" type="search" value={q.q} autocomplete="off" />
+    <Select
+      name="sort"
+      label="Order"
+      value={q.sort ?? 'value'}
+      any={null}
+      options={[
+        { value: 'value', label: 'Largest solo budget first' },
+        { value: 'count', label: 'Most contracts first' },
+        { value: 'name', label: 'By name' },
+      ]}
+    />
+  </Filters>
+  <section class="shell pt-6" data-results aria-label="Results">
+    <p class="font-semibold" data-count-line>
+      {plural(list.total, 'contractor')}
+    </p>
+    {list.total === 0 ? (
+      <div class="mt-4">
+        <Empty title="No contractor matches">
+          <p>Company names are listed as the source prints them. Try one word of the name.</p>
+        </Empty>
+      </div>
+    ) : (
+      <>
+        <div class="table-frame mt-3">
+          <table class="table table-stack" role="table">
+            <thead>
+              <tr role="row">
+                <th scope="col" role="columnheader">
+                  Company
+                </th>
+                <th scope="col" role="columnheader">
+                  License
+                </th>
+                <th scope="col" role="columnheader" class="num">
+                  Contracts
+                </th>
+                <th scope="col" role="columnheader" class="num">
+                  Budget, alone
+                </th>
+                <th scope="col" role="columnheader" class="num">
+                  Budget, joint ventures
+                </th>
+                <th scope="col" role="columnheader" class="num">
+                  Years
+                </th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {list.rows.map((c) => (
+                <tr role="row" data-flip-id={c.key}>
+                  <th scope="row" role="rowheader">
+                    <a href={`/contractors/${encodeURIComponent(c.key)}`}>{c.name}</a>
+                  </th>
+                  <td role="cell" data-label="License">
+                    <span>{c.licenseNo ?? <span class="text-ink-3">Not stated</span>}</span>
+                  </td>
+                  <td role="cell" data-label="Contracts" class="num">
+                    <span>{formatInt(c.contractCount)}</span>
+                  </td>
+                  <td role="cell" data-label="Budget, alone" class="num">
+                    <span>{formatPesoShort(c.soloValue)}</span>
+                  </td>
+                  <td role="cell" data-label="Budget, joint" class="num">
+                    <span>{formatPesoShort(c.jointValue)}</span>
+                  </td>
+                  <td role="cell" data-label="Years" class="num">
+                    <span>
+                      {c.firstYear}
+                      {c.lastYear !== c.firstYear && ` to ${c.lastYear}`}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pages {...list} noun="contractors" />
+        <p class="mt-6 max-w-[70ch] text-sm text-ink-2">
+          A joint venture’s full budget is counted for each partner, because the source does not say how partners split it. Do not add the joint columns
+          together.
+        </p>
+      </>
+    )}
+  </section>
+</Base>

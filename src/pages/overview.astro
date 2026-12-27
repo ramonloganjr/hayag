@@ -1,0 +1,369 @@
+---
+import Chart, { type ChartSpec } from '../components/islands/Chart.tsx';
+import RegionMap from '../components/islands/RegionMap.tsx';
+import Figure from '../components/ui/Figure.astro';
+import PageHead from '../components/ui/PageHead.astro';
+import SectionIndex from '../components/ui/SectionIndex.astro';
+import Stage from '../components/ui/Stage.astro';
+import Base from '../layouts/Base.astro';
+import { ACCESS_STATUS, CASE_STAGE_KEYS, RECORD_TYPE, type RecordType } from '../domain/vocab.ts';
+import { formatDate, formatInt, formatPeso, formatPesoShort, formatStamp, isoDay, percent, plural, share } from '../lib/format.ts';
+import { statsBy, statsYearByType } from '../server/queries/contracts.ts';
+import { officialsByRegion, yearRows } from '../server/queries/figures.ts';
+import { stageCounts } from '../server/queries/findings.ts';
+import { coverage, overview, recentChanges } from '../server/queries/overview.ts';
+
+const viewer = Astro.locals.viewer;
+const [o, c, stages, map, recent] = await Promise.all([
+  overview(viewer),
+  coverage(viewer),
+  stageCounts(viewer),
+  officialsByRegion(viewer),
+  recentChanges(viewer),
+]);
+const byDay = [...Map.groupBy(recent, (r) => isoDay(r.at))];
+const v = o.contractsVersion;
+const vid = v?.version.id;
+const [byYearType, byType, byStatus, byYear] = vid
+  ? await Promise.all([statsYearByType(vid), statsBy(vid, 'workType'), statsBy(vid, 'status'), statsBy(vid, 'year')])
+  : [[], [], [], []];
+const years = yearRows(byYear)
+  .filter((r) => r.withBudget > 0)
+  .map((r) => r.year);
+const top = byType
+  .toSorted((a, b) => b.budget - a.budget)
+  .slice(0, 4)
+  .map((r) => r.key);
+const cell = (year: number, keep: (x: string) => boolean) => byYearType.filter((r) => r.year === year && keep(r.workType)).reduce((a, r) => a + r.budget, 0);
+const stack: ChartSpec = {
+  kind: 'stack',
+  unit: 'peso',
+  height: 380,
+  categories: years.map(String),
+  series: [
+    ...top.map((k) => ({ name: k, values: years.map((y) => cell(y, (x) => x === k)) })),
+    { name: 'All other work', values: years.map((y) => cell(y, (x) => !top.includes(x))), color: 7 },
+  ],
+};
+const status: ChartSpec = {
+  kind: 'row',
+  unit: 'count',
+  categories: byStatus.toSorted((a, b) => b.contracts - a.contracts).map((r) => r.key),
+  series: [{ name: 'Contracts', values: byStatus.toSorted((a, b) => b.contracts - a.contracts).map((r) => r.contracts) }],
+};
+const source = v ? { label: v.source.name, href: `/datasets/${v.dataset.slug}` } : { label: 'Not loaded', href: '/datasets' };
+const seated = c.sitting.filter((s) => s.seats);
+const ledger: { label: string; href: string; have: number; of: number | null; unit: string; note: string }[] = [
+  ...seated.map((s) => ({ label: s.plural, href: `/officials?office=${s.code}`, have: s.n, of: s.seats, unit: 'seats', note: 'Sitting officials on file' })),
+  {
+    label: 'Senators with a published SALN',
+    href: '/finances#disclosures',
+    have: o.disclosedSenators,
+    of: 24,
+    unit: 'seats',
+    note: 'Statements that passed review',
+  },
+];
+const missing = percent(v ? byYear.reduce((a, r) => a + r.contracts - r.withBudget, 0) : 0, o.contracts?.contracts ?? 1);
+---
+
+<Base
+  title="Overview"
+  description="What this platform holds and what it is missing: officials, citizenship rulings, disclosures, public contracts, cases and sources, counted live from the database."
+>
+  <PageHead
+    title="Overview"
+    lead="What we hold, what we are missing, and what the public contracts data shows. Every figure is counted from the database when you open this page."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Overview' }]}
+  />
+  <div class="shell grid gap-x-14 gap-y-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
+    <SectionIndex
+      label="Sections"
+      items={[
+        { href: '#holdings', label: 'What we hold' },
+        { href: '#coverage', label: 'Coverage' },
+        { href: '#spending', label: 'Public works' },
+        { href: '#cases', label: 'Cases' },
+        { href: '#sources', label: 'Sources' },
+        { href: '#changes', label: 'Recent changes' },
+      ]}
+    />
+    <div class="grid min-w-0 gap-20">
+      <section id="holdings">
+        <h2>What we hold</h2>
+        <div class="table-frame mt-5">
+          <table class="table">
+            <caption class="sr-only">Published and waiting records by kind</caption>
+            <thead>
+              <tr>
+                <th scope="col">Record</th>
+                <th scope="col" class="num">
+                  Public
+                </th>
+                <th scope="col" class="num">
+                  Waiting for review
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {(
+                [
+                  ['Officials, sitting and former', '/officials?status=all', o.people, 'person'],
+                  ['Officials with a citizenship record', '/citizenship#records', o.citizenship, 'citizenship'],
+                  ['Financial disclosures', '/finances#disclosures', o.disclosures, 'disclosure'],
+                  ['Legal cases', '/cases', o.cases, 'case'],
+                  ['Relationships', '/connections', o.relationships, 'relationship'],
+                  ['Documents', '/documents', o.documents, 'document'],
+                  ['Public works contracts', '/contracts', o.contracts?.contracts ?? 0, 'contract'],
+                ] satisfies [string, string, number, RecordType][]
+              ).map(([label, href, n, type]) => (
+                <tr>
+                  <th scope="row">
+                    <a href={href} class="font-medium">
+                      {label}
+                    </a>
+                  </th>
+                  <td class="num" data-count={n}>
+                    {formatInt(n)}
+                  </td>
+                  <td class="num">{formatInt(type === 'document' ? o.documentsHeld : (o.waiting[type] ?? 0))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-3 max-w-[70ch] text-sm text-ink-2">
+          Records about citizenship, wealth, cases and relationships wait for three separate checks, and so do the news reports they cite. We publish the count,
+          never the names. <a href="/policies/publication">Why</a>
+        </p>
+      </section>
+
+      <section id="coverage">
+        <h2>Coverage</h2>
+        <p class="mt-2 max-w-[70ch] text-ink-2">How many seats exist, and how many we have an official on file for. Rosters read {formatStamp(c.rosterAt)}.</p>
+        <div class="table-frame mt-5">
+          <table class="table" data-bars>
+            <thead>
+              <tr>
+                <th scope="col">Office</th>
+                <th scope="col" class="num">
+                  On file
+                </th>
+                <th scope="col" class="num">
+                  Total
+                </th>
+                <th scope="col" class="w-2/5 min-w-32">
+                  Covered
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {ledger.map((m) => {
+                const p = percent(m.have, m.of!);
+                return (
+                  <tr>
+                    <th scope="row">
+                      <a class="plain-link font-medium" href={m.href}>
+                        {m.label}
+                      </a>
+                    </th>
+                    <td class="num">{formatInt(m.have)}</td>
+                    <td class="num">{formatInt(m.of!)}</td>
+                    <td>
+                      <span class="flex items-center gap-3">
+                        <span class="h-2.5 flex-1 rounded-sm bg-wash-2">
+                          <span data-bar class="block h-full rounded-sm bg-accent" style={`width:${Math.max(p, m.have ? 1 : 0)}%`} />
+                        </span>
+                        <span class="w-14 text-right tabular-nums">{share(m.have, m.of!)}</span>
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-14">
+          <Figure
+            id="officials-map"
+            title="Sitting officials on file by region"
+            measure="Number of sitting local and district officials on file, by the region of the place they serve."
+            population="Officials whose office is tied to a province, city or district. National officials are not on the map."
+            period={`As of ${formatStamp(c.rosterAt)}`}
+            source={{ label: 'Rosters on Wikipedia', href: '/documents?kind=roster' }}
+            method="Count of current terms of office."
+            missing="Most mayors and all councilors, board members and barangay officials are not on file."
+            limits="A region with fewer officials here may simply have fewer seats among the offices we cover."
+            csv="/api/v1/officials?format=csv&per=100"
+          >
+            <RegionMap client:visible data={map} unit="count" label="Sitting officials on file by region" />
+            <table slot="table" class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Region</th>
+                  <th scope="col" class="num">
+                    Officials
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {map.map((r) => (
+                  <tr>
+                    <th scope="row">{r.name}</th>
+                    <td class="num">{formatInt(r.value ?? 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Figure>
+        </div>
+      </section>
+
+      {v && o.contracts && years.length > 0 && (
+        <section id="spending">
+          <h2>Public works contracts</h2>
+          <p class="mt-2 max-w-[70ch] text-ink-2">
+            {formatInt(o.contracts.contracts)} contracts with {formatPesoShort(o.contracts.budget)} in budgets. <a href="/contracts">Search them</a>
+          </p>
+          <div class="mt-10 grid gap-16">
+            <Figure
+              id="work-types"
+              title="Budgets by year and type of work"
+              measure="Total contract budgets each year, split by the type of work."
+              population="Contracts listed on the public works department’s transparency portal."
+              period={`${years[0]} to ${years.at(-1)}`}
+              source={source}
+              method="Philippine pesos, not adjusted for inflation. We group the source’s categories into work types by a fixed rule."
+              missing={`${missing}% of contracts have no budget and are left out.`}
+              limits="Budgets are not payments. “All other work” includes contracts the source does not classify."
+              csv="/api/v1/contracts/stats?by=workType&format=csv"
+            >
+              <Chart client:visible spec={stack} label="Contract budgets by year and type of work" />
+              <table slot="table" class="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Year</th>
+                    {stack.series.map((s) => (
+                      <th scope="col" class="num">
+                        {s.name}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {years.map((y, i) => (
+                    <tr>
+                      <th scope="row">{y}</th>
+                      {stack.series.map((s) => (
+                        <td class="num">{formatPeso(s.values[i], true)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Figure>
+            <Figure
+              id="statuses"
+              title="Contracts by status"
+              measure="Number of contracts under each status printed in the source."
+              population="All contracts in the dataset."
+              period={`Read ${formatStamp(v.version.retrievedAt)}`}
+              source={source}
+              method="Count of contracts."
+              missing="None. Every contract has a status."
+              limits="The status is what the department reported. Nobody here has checked it on site."
+              csv="/api/v1/contracts/stats?by=status&format=csv"
+            >
+              <Chart client:visible spec={status} label="Contracts by status" />
+              <table slot="table" class="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Status</th>
+                    <th scope="col" class="num">
+                      Contracts
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {status.categories.map((k, i) => (
+                    <tr>
+                      <th scope="row">{k}</th>
+                      <td class="num">{formatInt(status.series[0]!.values[i] ?? 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Figure>
+          </div>
+        </section>
+      )}
+
+      <section id="cases">
+        <h2>Cases by how far they have gone</h2>
+        {stages.size === 0 ? (
+          <p class="mt-4 border-y border-line py-8 text-ink-2">
+            No cases are published yet. {o.waiting.case ? `${plural(o.waiting.case, 'case')} ${o.waiting.case === 1 ? 'is' : 'are'} waiting for review.` : ''}
+          </p>
+        ) : (
+          <ul class="mt-5">
+            {CASE_STAGE_KEYS.filter((k) => stages.get(k)).map((k) => (
+              <li class="grid grid-cols-[1fr_auto] items-start gap-6 border-t border-line py-4">
+                <Stage value={k} explain />
+                <a href={`/cases?stage=${k}`} class="text-lg font-semibold tabular-nums" aria-label={`${stages.get(k)} cases at this stage`}>
+                  {stages.get(k)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section id="sources">
+        <h2>Can we read the sources?</h2>
+        <ul class="mt-5">
+          {o.sources
+            .toSorted((a, b) => b.n - a.n)
+            .map((s) => (
+              <li class="grid grid-cols-[1fr_auto] gap-6 border-t border-line py-4">
+                <div>
+                  <p class="font-semibold">{ACCESS_STATUS[s.status].label}</p>
+                  <p class="text-ink-2">{ACCESS_STATUS[s.status].plain}</p>
+                </div>
+                <span class="text-lg font-semibold tabular-nums">{s.n}</span>
+              </li>
+            ))}
+        </ul>
+        <p class="border-t border-line pt-4">
+          <a href="/sources">Every source and its limits</a>
+        </p>
+      </section>
+
+      <section id="changes">
+        <h2>Recent changes</h2>
+        {byDay.map(([day, changes]) => (
+          <div class="mt-5 grid gap-x-8 border-t border-line pt-4 md:grid-cols-[11rem_minmax(0,1fr)]">
+            <h3 class="text-base font-semibold">
+              <time datetime={day}>{formatDate(day)}</time>
+            </h3>
+            <ul class="grid gap-x-8 sm:grid-cols-2">
+              {changes.map((r) => (
+                <li class="py-2">
+                  {r.href ? (
+                    <a href={r.href} class="font-medium">
+                      {r.label}
+                    </a>
+                  ) : (
+                    r.label
+                  )}
+                  <span class="block text-sm text-ink-2">
+                    {RECORD_TYPE[r.type]}. {r.note}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+    </div>
+  </div>
+</Base>

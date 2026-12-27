@@ -1,0 +1,18 @@
+---
+import Base from '../layouts/Base.astro';
+Astro.response.status = 404;
+---
+
+<Base title="Page not found" noindex>
+  <div class="shell pt-16">
+    <h1>There is no page at this address</h1>
+    <p class="measure mt-4 text-lg text-ink-2">The record may have been withdrawn, may still be awaiting review, or the address may be mistyped.</p>
+    <form action="/search" class="mt-8 flex max-w-xl gap-2" role="search">
+      <label class="sr-only" for="nf-q">
+        Search
+      </label>
+      <input class="input" id="nf-q" name="q" type="search" placeholder="Search by name, case or company" required minlength="2" />
+      <button class="btn btn-primary">Search</button>
+    </form>
+  </div>
+</Base>

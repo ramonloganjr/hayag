@@ -1,0 +1,330 @@
+---
+import CitizenshipCard from '../../components/ui/CitizenshipCard.astro';
+import Evidence from '../../components/ui/Evidence.astro';
+import Icon from '../../components/ui/Icon.astro';
+import Notice from '../../components/ui/Notice.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import RecordFoot from '../../components/ui/RecordFoot.astro';
+import SalnNotice from '../../components/ui/SalnNotice.astro';
+import SectionIndex from '../../components/ui/SectionIndex.astro';
+import Sources from '../../components/ui/Sources.astro';
+import Stage from '../../components/ui/Stage.astro';
+import Verification from '../../components/ui/Verification.astro';
+import Base from '../../layouts/Base.astro';
+import { SITE } from '../../config/site.ts';
+import { regionLabel } from '../../domain/regions.ts';
+import { formatDate, formatPeso } from '../../lib/format.ts';
+import { inSentence } from '../../lib/text.ts';
+import { citationsFor } from '../../server/citations.ts';
+import { AppError } from '../../server/errors.ts';
+import { casesOfPerson, listCitizenship, listDisclosures } from '../../server/queries/findings.ts';
+import { officialBySlug } from '../../server/queries/officials.ts';
+import { neighbours } from '../../server/queries/relationships.ts';
+import { history } from '../../server/records.ts';
+import { publicReviewHistory } from '../../server/review.ts';
+
+const viewer = Astro.locals.viewer;
+const found = await officialBySlug(Astro.params.slug!, viewer);
+if (!found) throw new AppError(404, 'No published profile at this address.');
+const { person, terms } = found;
+const [citizenship, disclosures, cases, graph, versions] = await Promise.all([
+  listCitizenship({ personId: person.id }, viewer),
+  listDisclosures({ personId: person.id }, viewer),
+  casesOfPerson(person.id, viewer),
+  neighbours(`person:${person.slug}`, viewer),
+  history('person', person.id),
+]);
+const refs = [
+  ...terms.map((x) => ({ type: 'term' as const, id: x.term.id })),
+  ...citizenship.map((x) => ({ type: 'citizenship' as const, id: x.record.id })),
+  ...disclosures.map((x) => ({ type: 'disclosure' as const, id: x.record.id })),
+];
+const [cites, reviews] = await Promise.all([citationsFor(refs), publicReviewHistory([...refs, { type: 'person', id: person.id }])]);
+const of = (id: string) => cites.filter((c) => c.recordId === id);
+const links = graph?.edges.filter((e) => e.id.startsWith('rel:')) ?? [];
+
+const current = terms.filter((x) => x.term.isCurrent);
+const head = current[0] ?? terms[0];
+const place = (x: (typeof terms)[number]) => [x.place?.name, x.term.district].filter(Boolean).join(', ');
+const role = head
+  ? `${head.term.isCurrent ? '' : 'Former '}${head.term.isCurrent ? head.office.title : inSentence(head.office.title)}${place(head) ? `, ${place(head)}` : ''}`
+  : 'Public official';
+const rules = [...new Map((current.length ? current : terms.slice(0, 1)).map((x) => [x.office.citizenshipRule, x.office])).values()];
+const documents = [...new Map(cites.map((c) => [c.document.id, c])).values()];
+const description = `${person.fullName}, ${role.charAt(0).toLowerCase()}${role.slice(1)}. Offices held, citizenship rulings, financial disclosures and court cases on record, with sources.`;
+const nothing = 'This means we have not published any. It says nothing about whether records exist elsewhere, and nothing about the person.';
+---
+
+<Base
+  title={person.fullName}
+  description={description}
+  type="profile"
+  noindex={person.state !== 'published' && person.state !== 'disputed'}
+  jsonLd={[
+    {
+      '@type': 'ProfilePage',
+      dateModified: person.updatedAt.toISOString(),
+      author: { '@type': 'Organization', name: SITE.name },
+      mainEntity: {
+        '@type': 'Person',
+        name: person.fullName,
+        ...(person.aliases.length ? { alternateName: person.aliases } : {}),
+        ...(head?.term.isCurrent ? { jobTitle: head.office.title } : {}),
+        ...(person.wikidataId ? { sameAs: [`https://www.wikidata.org/wiki/${person.wikidataId}`] } : {}),
+      },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Officials', item: new URL('/officials', Astro.site).href },
+        { '@type': 'ListItem', position: 2, name: person.fullName },
+      ],
+    },
+  ]}
+>
+  <PageHead title={person.fullName} crumbs={[{ label: 'Home', href: '/' }, { label: 'Officials', href: '/officials' }, { label: person.fullName }]}>
+    <p class="mt-3 text-lg">{role}</p>
+    <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-2">
+      {head?.term.party && <span>{head.term.party}</span>}
+      {head?.place?.regionCode && <span>{regionLabel(head.place.regionCode)}</span>}
+      <Verification value={person.verification} state={person.state} />
+      <a href={`/connections?focus=person:${person.slug}`}>See connections</a>
+    </div>
+    {person.aliases.length > 0 && <p class="mt-3 text-sm text-ink-2">Also known as {person.aliases.join(', ')}</p>}
+  </PageHead>
+
+  <div class="shell grid gap-x-14 gap-y-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
+    <SectionIndex
+      label="Sections of this profile"
+      items={[
+        { href: '#offices', label: 'Offices held', count: terms.length },
+        { href: '#citizenship', label: 'Citizenship', count: citizenship.length },
+        { href: '#finances', label: 'Finances', count: disclosures.length },
+        { href: '#cases', label: 'Cases', count: cases.length },
+        { href: '#affiliations', label: 'Affiliations', count: links.length },
+        { href: '#documents', label: 'Documents', count: documents.length },
+        { href: '#history', label: 'Changes', count: versions.length },
+      ]}
+    />
+    <div class="grid min-w-0 gap-16">
+      <section id="offices">
+        <h2>Offices held</h2>
+        <ol class="mt-5">
+          {terms.map((x) => (
+            <li class="border-t border-line py-5">
+              <div class="grid gap-x-8 gap-y-2 md:grid-cols-[13rem_minmax(0,1fr)]">
+                <p class="text-ink-2">
+                  {x.term.startedOn ? formatDate(x.term.startedOn) : 'Start date not stated'} to{' '}
+                  {x.term.isCurrent ? 'now' : x.term.endedOn ? formatDate(x.term.endedOn) : 'a date not stated'}
+                </p>
+                <div>
+                  <h3>
+                    {x.office.title}
+                    {place(x) && <span class="font-normal">, {place(x)}</span>}
+                  </h3>
+                  <p class="mt-0.5 text-ink-2">
+                    {[x.term.party, x.place?.regionCode && x.place.level !== 'region' ? regionLabel(x.place.regionCode) : null].filter(Boolean).join(', ') ||
+                      'Party not stated'}
+                  </p>
+                  {x.term.endReason && <p class="mt-1">Left office: {x.term.endReason}</p>}
+                  {x.term.note && <p class="mt-1 text-sm text-ink-2">{x.term.note}</p>}
+                  <p class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                    <Verification value={x.term.verification} state={x.term.state} />
+                    {of(x.term.id).map((c) => (
+                      <a href={`/documents/${c.document.slug}`}>{c.document.title}</a>
+                    ))}
+                    {x.term.cocUrl && (
+                      <a href={x.term.cocUrl} rel="noopener external" class="inline-flex items-center gap-1.5">
+                        Certificate of candidacy at COMELEC
+                        <Icon name="external" size={14} />
+                      </a>
+                    )}
+                  </p>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+        {terms.length === 0 && <p class="mt-4 text-ink-2">No terms of office are on file.</p>}
+      </section>
+
+      <section id="citizenship">
+        <h2>Citizenship</h2>
+        {rules.map((o) => (
+          <div class="mt-4 border-l-2 border-accent pl-4">
+            <p class="font-semibold">
+              The rule for {/^[AEIOU]/.test(o.title) ? 'an' : 'a'} {inSentence(o.title)}
+            </p>
+            <p class="mt-1 max-w-[65ch]">{o.citizenshipRule}</p>
+            <p class="mt-1 text-sm text-ink-2">
+              {o.citizenshipBasis}. <a href="/guides/dual-citizenship">What this means</a>
+            </p>
+          </div>
+        ))}
+        <div class="mt-8 grid gap-12">
+          {citizenship.map(({ record }) => (
+            <CitizenshipCard record={record} citations={of(record.id)} review={reviews.get(record.id)} />
+          ))}
+        </div>
+        {citizenship.length === 0 && (
+          <p class="max-w-[65ch] text-ink-2">
+            No citizenship records are published for {person.fullName}. {nothing} We never guess citizenship from ancestry, birthplace, residence, property or
+            family.
+          </p>
+        )}
+      </section>
+
+      <section id="finances">
+        <h2>Financial disclosures</h2>
+        {disclosures.length === 0 ? (
+          <p class="mt-4 max-w-[65ch] text-ink-2">
+            No statements of assets, liabilities and net worth (SALN) are published here for {person.fullName}. {nothing}
+          </p>
+        ) : (
+          <>
+            <div class="mt-4">
+              <SalnNotice />
+            </div>
+            <div class="mt-7 grid gap-10">
+              {disclosures.map(({ record: d }) => (
+                <article class="border-t-2 border-ink pt-5" id={`disclosure-${d.id}`}>
+                  <div class="grid gap-x-12 gap-y-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+                    <div>
+                      <h3>As of {formatDate(d.asOf)}</h3>
+                      <dl class="mt-3 grid grid-cols-[1fr_auto] gap-x-6 border-t border-line [&>*]:border-b [&>*]:border-line [&>*]:py-2">
+                        <dt>Total assets</dt>
+                        <dd class="text-right tabular-nums">{formatPeso(d.totalAssets)}</dd>
+                        <dt>Total liabilities</dt>
+                        <dd class="text-right tabular-nums">{formatPeso(d.totalLiabilities)}</dd>
+                        <dt class="font-semibold">Net worth</dt>
+                        <dd class="text-right font-semibold tabular-nums">{formatPeso(d.netWorth)}</dd>
+                      </dl>
+                      {d.isJoint && <p class="mt-3 text-sm text-ink-2">Filed jointly with a spouse who is also in government.</p>}
+                      {d.checks.map((c) => (
+                        <Notice tone={c.code === 'arithmetic' ? 'warn' : 'info'} class="mt-3">
+                          <p class="text-sm">{c.message}</p>
+                        </Notice>
+                      ))}
+                      {d.interests.length > 0 && (
+                        <p class="mt-3">
+                          <span class="text-ink-2">Business interests stated:</span> {d.interests.join('; ')}
+                        </p>
+                      )}
+                      {d.note && <p class="mt-3 text-sm text-ink-2">{d.note}</p>}
+                      <div class="mt-4">
+                        <Evidence value={d.evidence} />
+                      </div>
+                    </div>
+                    <Sources citations={of(d.id)} />
+                  </div>
+                  <RecordFoot
+                    type="disclosure"
+                    id={d.id}
+                    label={`Financial disclosure as of ${formatDate(d.asOf)}`}
+                    state={d.state}
+                    verification={d.verification}
+                    lastVerifiedAt={d.lastVerifiedAt}
+                    updatedAt={d.updatedAt}
+                    review={reviews.get(d.id)}
+                  />
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+
+      <section id="cases">
+        <h2>Legal cases</h2>
+        {cases.length === 0 ? (
+          <p class="mt-4 max-w-[65ch] text-ink-2">
+            No legal cases are published here for {person.fullName}. {nothing}
+          </p>
+        ) : (
+          <>
+            <p class="mt-3 max-w-[65ch] text-ink-2">{SITE.presumption}</p>
+            <ul class="mt-5">
+              {cases.map(({ party, record: c }) => (
+                <li class="grid gap-x-8 gap-y-3 border-t border-line py-5 md:grid-cols-[minmax(0,1fr)_16rem]">
+                  <div>
+                    <h3>
+                      <a href={`/cases/${c.slug}`}>{c.title}</a>
+                    </h3>
+                    <p class="mt-1 text-ink-2">{c.summary}</p>
+                    <p class="mt-2 text-sm">
+                      Role: {party.role}
+                      {party.note && `. ${party.note}`}
+                    </p>
+                  </div>
+                  <div>
+                    <Stage value={party.stage} explain />
+                    <p class="mt-2 text-sm text-ink-3">For this person, as of {formatDate(c.stageAsOf)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section id="affiliations">
+        <h2>Affiliations and interests</h2>
+        {links.length === 0 ? (
+          <p class="mt-4 max-w-[65ch] text-ink-2">
+            No company, business or family links are published here for {person.fullName}. {nothing}
+          </p>
+        ) : (
+          <ul class="mt-5">
+            {links.map((e) => (
+              <li class="border-t border-line py-4">
+                <p class="font-medium">{e.label}</p>
+                <p class="mt-0.5">{e.statement}</p>
+                <p class="mt-1.5 flex flex-wrap items-center gap-x-4 text-sm">
+                  <Evidence value={e.evidence} />
+                  <a href={e.sourceHref}>Sources</a>
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section id="documents">
+        <h2>Documents relied on</h2>
+        <ul class="mt-5">
+          {documents.map((c) => (
+            <li class="flex flex-wrap items-baseline justify-between gap-x-6 border-t border-line py-3">
+              <a href={`/documents/${c.document.slug}`}>{c.document.title}</a>
+              <span class="text-sm text-ink-2">{c.source.name}</span>
+            </li>
+          ))}
+        </ul>
+        {documents.length === 0 && <p class="mt-4 text-ink-2">None yet.</p>}
+      </section>
+
+      <section id="history">
+        <h2>Changes to this profile</h2>
+        <ol class="mt-5">
+          {versions.slice(0, 5).map((v) => (
+            <li class="grid gap-x-8 border-t border-line py-3 md:grid-cols-[13rem_minmax(0,1fr)]">
+              <time class="text-ink-2" datetime={v.createdAt.toISOString()}>
+                {formatDate(v.createdAt.toISOString())}
+              </time>
+              <span>{v.changeNote}</span>
+            </li>
+          ))}
+        </ol>
+        <RecordFoot
+          type="person"
+          id={person.id}
+          label={person.fullName}
+          state={person.state}
+          verification={person.verification}
+          lastVerifiedAt={person.lastVerifiedAt}
+          updatedAt={person.updatedAt}
+          review={reviews.get(person.id)}
+        />
+      </section>
+    </div>
+  </div>
+</Base>

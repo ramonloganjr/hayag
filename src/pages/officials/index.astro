@@ -1,0 +1,160 @@
+---
+import { z } from 'zod';
+import Empty from '../../components/ui/Empty.astro';
+import Field from '../../components/ui/Field.astro';
+import Filters from '../../components/ui/Filters.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Pages from '../../components/ui/Pages.astro';
+import Select from '../../components/ui/Select.astro';
+import Base from '../../layouts/Base.astro';
+import { REGIONS, regionByCode } from '../../domain/regions.ts';
+import { formatDate, formatInt, plural } from '../../lib/format.ts';
+import { inSentence } from '../../lib/text.ts';
+import { intParam, readQuery, text } from '../../server/http.ts';
+import { listOfficials, officialFacets } from '../../server/queries/officials.ts';
+
+const viewer = Astro.locals.viewer;
+const q = readQuery(
+  Astro.url,
+  z.object({
+    q: text,
+    office: text,
+    region: text,
+    party: text,
+    status: z.enum(['current', 'former', 'all']).optional(),
+    sort: z.enum(['name', 'office', 'recent']).optional(),
+    page: intParam,
+  }),
+);
+const [list, facets] = await Promise.all([listOfficials(q, viewer), officialFacets(viewer)]);
+const office = facets.offices.find((o) => o.code === q.office);
+const region = regionByCode.get(q.region ?? '');
+const status = q.status ?? 'current';
+const what = [status === 'current' ? 'sitting' : status === 'former' ? 'former' : '', 'officials'].filter(Boolean).join(' ');
+const title =
+  office && !q.q && !region
+    ? `${status === 'former' ? 'Former ' : ''}${status === 'former' ? inSentence(office.title) : office.title} of the Philippines`
+    : 'Officials';
+const csv = `/api/v1/officials?${new URLSearchParams([...Astro.url.searchParams].filter(([k, v]) => v && k !== 'page'))}&per=100&format=csv`.replace('?&', '?');
+---
+
+<Base
+  title={title}
+  description="Look up sitting and former Philippine officials by name, office, region or party, with the source behind every term of office."
+>
+  <PageHead
+    title="Officials"
+    lead="Look up who holds, or held, public office. Every term links to the source it came from."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Officials' }]}
+  />
+  <Filters label="Filter officials">
+    <Field name="q" label="Name" type="search" value={q.q} autocomplete="off" />
+    <Select name="office" label="Office" value={q.office} options={facets.offices.map((o) => ({ value: o.code, label: `${o.title} (${formatInt(o.n)})` }))} />
+    <Select name="region" label="Region" value={q.region} options={REGIONS.map((r) => ({ value: r.code, label: r.name }))} />
+    <Select
+      name="party"
+      label="Party"
+      value={q.party}
+      options={[...facets.parties.map((p) => ({ value: p.party, label: `${p.party} (${p.n})` })), { value: '__none', label: 'No party stated' }]}
+    />
+    <Select
+      name="status"
+      label="Status"
+      value={status}
+      any={null}
+      options={[
+        { value: 'current', label: 'Sitting' },
+        { value: 'former', label: 'Former' },
+        { value: 'all', label: 'Sitting and former' },
+      ]}
+    />
+    <Select
+      name="sort"
+      label="Order"
+      value={q.sort ?? 'office'}
+      any={null}
+      options={[
+        { value: 'office', label: 'By office' },
+        { value: 'name', label: 'By last name' },
+        { value: 'recent', label: 'Newest term first' },
+      ]}
+    />
+  </Filters>
+  <section class="shell pt-6" data-results aria-label="Results">
+    <div class="flex flex-wrap items-baseline justify-between gap-3">
+      <p class="font-semibold" data-count-line>
+        {plural(list.total, what.replace(/s$/, ''), what)}
+        {region ? ` in ${region.name}` : ''}
+      </p>
+      {list.total > 0 && (
+        <a href={csv} download class="text-sm">
+          Download as CSV
+        </a>
+      )}
+    </div>
+    {list.total === 0 ? (
+      <div class="mt-4">
+        <Empty title="No official matches those filters">
+          <p>
+            We hold rosters for national offices, governors, vice governors and mayors of highly urbanized cities. Most mayors, all councilors and all barangay
+            officials are not on file yet.
+          </p>
+          <p>
+            <a href="/officials?status=all">See everyone on file</a> or read <a href="/methodology#coverage">what we cover</a>.
+          </p>
+        </Empty>
+      </div>
+    ) : (
+      <>
+        <div class="table-frame mt-3">
+          <table class="table table-stack" role="table">
+            <thead>
+              <tr role="row">
+                <th scope="col" role="columnheader">
+                  Name
+                </th>
+                <th scope="col" role="columnheader">
+                  Office
+                </th>
+                <th scope="col" role="columnheader">
+                  Place
+                </th>
+                <th scope="col" role="columnheader">
+                  Party
+                </th>
+                <th scope="col" role="columnheader">
+                  Term
+                </th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {list.rows.map((o) => (
+                <tr role="row" data-flip-id={o.id}>
+                  <th scope="row" role="rowheader">
+                    <a href={`/officials/${o.slug}`}>{o.name}</a>
+                    {o.state === 'pending_review' && <span class="chip ml-2 text-warn">Not published</span>}
+                  </th>
+                  <td role="cell" data-label="Office">
+                    <span>{o.office ? o.isCurrent ? o.office : `Former ${o.office.toLowerCase()}` : <span class="text-ink-3">Not on file</span>}</span>
+                  </td>
+                  <td role="cell" data-label="Place">
+                    <span>{[o.place, o.district].filter(Boolean).join(', ') || <span class="text-ink-3">National</span>}</span>
+                  </td>
+                  <td role="cell" data-label="Party">
+                    <span>{o.party ?? <span class="text-ink-3">Not stated</span>}</span>
+                  </td>
+                  <td role="cell" data-label="Term">
+                    <span>
+                      {o.startedOn ? `${o.isCurrent ? 'Since' : 'From'} ${formatDate(o.startedOn)}` : <span class="text-ink-3">Start not stated</span>}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <Pages {...list} noun={what} />
+      </>
+    )}
+  </section>
+</Base>

@@ -1,0 +1,50 @@
+---
+import Article from '../layouts/Article.astro';
+import { SITE } from '../config/site.ts';
+export const prerender = true;
+---
+
+<Article
+  title={`About ${SITE.name}`}
+  description={`${SITE.name} is an independent, nonpartisan record of Philippine public officials, built from public documents.`}
+  lead={SITE.meaning}
+  updated={new Date('2026-12-27')}
+  section="About"
+  siblings={[
+    { href: '/about', title: `About ${SITE.name}` },
+    { href: '/methodology', title: 'How we work' },
+    { href: '/sources', title: 'Sources' },
+    { href: '/policies/publication', title: 'What we publish' },
+  ]}
+>
+  <p>
+    {SITE.name} brings together public records on Philippine officials: the offices they hold, what courts have ruled about their citizenship, what they
+    declared they own, the cases that involve them, and the contracts the government signs.
+  </p>
+  <p>
+    These records already exist. They sit in court decisions, agency portals, printed statements and spreadsheets that are hard to find and harder to compare.
+    We put them side by side, and we link every statement to the document it came from.
+  </p>
+  <h2>What makes this different</h2>
+  <ul>
+    <li>
+      <strong>Every fact has a source you can open.</strong> If we cannot link to it, we do not publish it.
+    </li>
+    <li>
+      <strong>Accusations stay accusations.</strong> We show exactly how far each case has gone, and we never present a charge as a verdict.
+    </li>
+    <li>
+      <strong>People approve, software does not.</strong> Sensitive records pass a source check, a legal review and an editor before they are public.
+    </li>
+    <li>
+      <strong>We show what is missing.</strong> Gaps are listed, not hidden, and a gap is never treated as a sign of guilt.
+    </li>
+  </ul>
+  <h2>Independence</h2>
+  <p>{SITE.name} is independent. It is not part of any government agency, party or campaign.</p>
+  <h2>Help improve it</h2>
+  <p>
+    Found a mistake, or know a public document that belongs here? <a href="/corrections">Tell us</a>. If you want to build on the data, see{' '}
+    <a href="/developers">how to use it</a>.
+  </p>
+</Article>

@@ -1,0 +1,79 @@
+---
+import Evidence from '../../components/ui/Evidence.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import RecordFoot from '../../components/ui/RecordFoot.astro';
+import Sources from '../../components/ui/Sources.astro';
+import Base from '../../layouts/Base.astro';
+import { RELATIONSHIP_BASIS, RELATIONSHIP_KIND } from '../../domain/vocab.ts';
+import { formatDate } from '../../lib/format.ts';
+import { citationsFor } from '../../server/citations.ts';
+import { AppError } from '../../server/errors.ts';
+import { relationshipById } from '../../server/queries/relationships.ts';
+import { publicReviewHistory } from '../../server/review.ts';
+
+const found = await relationshipById(Astro.params.id!, Astro.locals.viewer);
+if (!found) throw new AppError(404, 'No published relationship at this address.');
+const { record: r, subject, object } = found;
+const [cites, reviews] = await Promise.all([citationsFor([{ type: 'relationship', id: r.id }]), publicReviewHistory([{ type: 'relationship', id: r.id }])]);
+const title = `${subject?.name ?? 'Unnamed'} and ${object?.name ?? 'unnamed'}`;
+const basis = RELATIONSHIP_BASIS[r.basis];
+---
+
+<Base title={title} description={r.statement}>
+  <PageHead title={title} crumbs={[{ label: 'Home', href: '/' }, { label: 'Connections', href: '/connections' }, { label: RELATIONSHIP_KIND[r.kind] }]} />
+  <div class="shell">
+    <div class="grid gap-x-16 gap-y-10 lg:grid-cols-2">
+      <div>
+        <p class="text-lg">{r.statement}</p>
+        <dl class="kv mt-6">
+          <dt>Kind of link</dt>
+          <dd>{RELATIONSHIP_KIND[r.kind]}</dd>
+          <dt>Basis</dt>
+          <dd>
+            <strong>{basis.label}.</strong> {basis.plain}
+          </dd>
+          <dt>Between</dt>
+          <dd>
+            {[subject, object].map(
+              (s, i) =>
+                s && (
+                  <>
+                    {i > 0 && ' and '}
+                    {s.href ? <a href={s.href}>{s.name}</a> : s.name}
+                  </>
+                ),
+            )}
+          </dd>
+          {(r.startedOn || r.endedOn) && (
+            <>
+              <dt>Dates</dt>
+              <dd>
+                {r.startedOn ? formatDate(r.startedOn) : 'Start not stated'} to {r.endedOn ? formatDate(r.endedOn) : 'no stated end'}
+              </dd>
+            </>
+          )}
+        </dl>
+        <div class="mt-6">
+          <Evidence value={r.evidence} explain />
+        </div>
+        <p class="mt-6 text-ink-2">A relationship is not evidence of wrongdoing.</p>
+        {subject && (
+          <p class="mt-4">
+            <a href={`/connections?focus=${encodeURIComponent(subject.focus)}`}>See this in the connections diagram</a>
+          </p>
+        )}
+      </div>
+      <Sources citations={cites} />
+    </div>
+    <RecordFoot
+      type="relationship"
+      id={r.id}
+      label={title}
+      state={r.state}
+      verification={r.verification}
+      lastVerifiedAt={r.lastVerifiedAt}
+      updatedAt={r.updatedAt}
+      review={reviews.get(r.id)}
+    />
+  </div>
+</Base>

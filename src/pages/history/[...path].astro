@@ -1,0 +1,63 @@
+---
+import PageHead from '../../components/ui/PageHead.astro';
+import Base from '../../layouts/Base.astro';
+import { RECORD_TYPE, RECORD_TYPE_KEYS, type RecordType } from '../../domain/vocab.ts';
+import { formatDateTime } from '../../lib/format.ts';
+import { AppError } from '../../server/errors.ts';
+import { labelFor } from '../../server/queries/labels.ts';
+import { diffSnapshots, fieldName, visibleHistory } from '../../server/records.ts';
+
+const [type, id, ...rest] = (Astro.params.path ?? '').split('/');
+if (rest.length || !id || !/^[0-9a-f-]{36}$/.test(id) || !(RECORD_TYPE_KEYS as readonly string[]).includes(type ?? ''))
+  throw new AppError(404, 'No such record.');
+const viewer = Astro.locals.viewer;
+const ref = { type: type as RecordType, id };
+const label = await labelFor(ref, viewer);
+if (!label) throw new AppError(404, 'No published record at this address.');
+const versions = await visibleHistory(ref.type, id, viewer.preview);
+---
+
+<Base title={`Changes to ${label.label}`} noindex>
+  <PageHead
+    title="Change history"
+    lead={`${RECORD_TYPE[ref.type]}: ${label.label}`}
+    crumbs={[{ label: 'Home', href: '/' }, ...(label.href ? [{ label: label.label, href: label.href }] : []), { label: 'Changes' }]}
+  />
+  <div class="shell">
+    <p class="max-w-[65ch] text-ink-2">Every published version of this record is kept. Names of reviewers are not shown.</p>
+    <ol class="mt-8">
+      {versions.map((v, i) => {
+        const before = versions[i + 1];
+        const changes = before ? diffSnapshots(before.snapshot, v.snapshot).filter((c) => !/Id$/.test(c.field)) : [];
+        return (
+          <li class="grid gap-x-10 gap-y-3 border-t border-line py-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
+            <div>
+              <p class="font-semibold">Version {v.version}</p>
+              <time class="text-sm text-ink-2" datetime={v.createdAt.toISOString()}>
+                {formatDateTime(v.createdAt)}
+              </time>
+            </div>
+            <div>
+              <p>{v.changeNote}</p>
+              {!before && <p class="mt-1 text-sm text-ink-2">First published version.</p>}
+              {before && changes.length === 0 && <p class="mt-1 text-sm text-ink-2">No change to the wording or figures.</p>}
+              {changes.length > 0 && (
+                <dl class="mt-3 grid gap-4">
+                  {changes.map((c) => (
+                    <div class="border-l-2 border-line pl-4">
+                      <dt class="text-sm text-ink-3">{fieldName(c.field)}</dt>
+                      <dd>
+                        <del class="block text-ink-2">{c.before || 'Empty'}</del>
+                        <ins class="block no-underline">{c.after || 'Empty'}</ins>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  </div>
+</Base>

@@ -1,0 +1,137 @@
+---
+import Evidence from '../../components/ui/Evidence.astro';
+import Ladder from '../../components/ui/Ladder.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import RecordFoot from '../../components/ui/RecordFoot.astro';
+import Sources from '../../components/ui/Sources.astro';
+import Stage from '../../components/ui/Stage.astro';
+import Timeline from '../../components/ui/Timeline.astro';
+import Base from '../../layouts/Base.astro';
+import { SITE } from '../../config/site.ts';
+import { CASE_LADDER, CASE_STAGE, CASE_TYPE } from '../../domain/vocab.ts';
+import { formatDate, formatPesoShort } from '../../lib/format.ts';
+import { citationsFor } from '../../server/citations.ts';
+import { AppError } from '../../server/errors.ts';
+import { caseBySlug } from '../../server/queries/findings.ts';
+import { publicReviewHistory } from '../../server/review.ts';
+
+const found = await caseBySlug(Astro.params.slug!, Astro.locals.viewer);
+if (!found) throw new AppError(404, 'No published case at this address.');
+const { record: c, events, parties } = found;
+const [cites, reviews] = await Promise.all([
+  citationsFor([{ type: 'case', id: c.id }, ...events.map((e) => ({ type: 'case_event' as const, id: e.id }))]),
+  publicReviewHistory([{ type: 'case', id: c.id }]),
+]);
+const all = [...new Map(cites.map((x) => [x.document.id, x])).values()];
+const stage = CASE_STAGE[c.stage];
+const ROLE = { accused: 'Accused', respondent: 'Respondent', petitioner: 'Petitioner', complainant: 'Complainant', named: 'Named in the case' } as const;
+---
+
+<Base
+  title={c.title}
+  description={c.summary}
+  type="article"
+  jsonLd={{
+    '@type': 'Article',
+    headline: c.title,
+    description: c.summary,
+    dateModified: c.updatedAt.toISOString(),
+    datePublished: c.createdAt.toISOString(),
+    author: { '@type': 'Organization', name: SITE.name },
+    citation: all.map((x) => x.document.url),
+    isAccessibleForFree: true,
+  }}
+>
+  <PageHead title={c.title} crumbs={[{ label: 'Home', href: '/' }, { label: 'Cases', href: '/cases' }, { label: c.docketNo ?? CASE_TYPE[c.type].label }]}>
+    <p class="mt-4 text-ink-2">
+      {CASE_TYPE[c.type].label}, {c.forum}
+      {c.docketNo && `, ${c.docketNo}`}
+    </p>
+  </PageHead>
+  <div class="border-y border-line bg-wash">
+    <p class="shell py-4 font-medium">{SITE.presumption}</p>
+  </div>
+
+  <div class="shell grid gap-x-16 gap-y-12 pt-12 lg:grid-cols-[minmax(0,1fr)_21rem]">
+    <div class="min-w-0">
+      <section>
+        <h2>What this case is about</h2>
+        <p class="mt-4 max-w-[65ch] text-lg">{c.summary}</p>
+        <h3 class="mt-8">What the record does not show</h3>
+        <p class="mt-2 max-w-[65ch]">{c.limits}</p>
+        {c.amount && (
+          <p class="mt-6 max-w-[65ch]">
+            <strong>{formatPesoShort(c.amount)}</strong>. {c.amountNote}
+          </p>
+        )}
+      </section>
+      <section class="pt-14">
+        <h2>What happened, in order</h2>
+        <div class="mt-7">
+          <Timeline events={events} citations={cites} />
+        </div>
+      </section>
+      <section class="pt-16">
+        <h2>Officials and companies in the case</h2>
+        <p class="mt-2 max-w-[65ch] text-ink-2">
+          Only elected and senior officials, and companies, are named here. Other people are described by their role. Each person’s own status is shown, because
+          it can differ from the case as a whole.
+        </p>
+        <ul class="mt-5">
+          {parties.map((p) => (
+            <li class="grid gap-x-8 gap-y-2 border-t border-line py-4 md:grid-cols-[minmax(0,1fr)_16rem]">
+              <div>
+                <p class="font-semibold">
+                  {p.personSlug ? (
+                    <a href={`/officials/${p.personSlug}`}>{p.personName}</a>
+                  ) : p.orgKey ? (
+                    <a href={`/contractors/${encodeURIComponent(p.orgKey)}`}>{p.orgName}</a>
+                  ) : (
+                    p.orgName
+                  )}
+                </p>
+                <p class="text-ink-2">
+                  {ROLE[p.role]}
+                  {p.note && `. ${p.note}`}
+                </p>
+              </div>
+              <Stage value={p.stage} />
+            </li>
+          ))}
+          {parties.length === 0 && <li class="border-t border-line py-4 text-ink-2">None are named.</li>}
+        </ul>
+        <p class="border-t border-line pt-4 text-sm">
+          <a href={`/connections?focus=case:${c.slug}`}>See how they connect</a>
+        </p>
+      </section>
+      <section class="pt-16" id="sources">
+        <h2>Sources</h2>
+        <p class="mt-2 text-ink-2">Every statement above rests on one of these.</p>
+        <div class="mt-6">
+          <Sources citations={all} heading={null} compact />
+        </div>
+      </section>
+      <RecordFoot
+        type="case"
+        id={c.id}
+        label={c.title}
+        state={c.state}
+        verification={c.verification}
+        lastVerifiedAt={c.lastVerifiedAt}
+        updatedAt={c.updatedAt}
+        review={reviews.get(c.id)}
+      />
+    </div>
+    <aside class="max-lg:order-first lg:sticky lg:top-24 lg:self-start" aria-label="How far this case has gone">
+      <h2 class="text-xl">{stage.label}</h2>
+      <p class="mt-1 text-ink-2">{stage.plain}</p>
+      <p class="mt-1 text-sm text-ink-3">As of {formatDate(c.stageAsOf)}</p>
+      <div class="mt-5">
+        <Ladder steps={CASE_LADDER} reached={stage.rank} />
+      </div>
+      <div class="mt-6 border-t border-line pt-5">
+        <Evidence value={c.evidence} explain />
+      </div>
+    </aside>
+  </div>
+</Base>

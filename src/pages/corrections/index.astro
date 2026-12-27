@@ -1,0 +1,189 @@
+---
+import { z } from 'zod';
+import Field from '../../components/ui/Field.astro';
+import Notice from '../../components/ui/Notice.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Base from '../../layouts/Base.astro';
+import { RECORD_TYPE_KEYS, SUBMISSION_KIND, SUBMISSION_KIND_KEYS } from '../../domain/vocab.ts';
+import { pseudonym } from '../../server/auth.ts';
+import { AppError } from '../../server/errors.ts';
+import { emptyForm, handleForm, readQuery, text } from '../../server/http.ts';
+import { labelFor } from '../../server/queries/labels.ts';
+import { hit } from '../../server/ratelimit.ts';
+import { submit } from '../../server/submissions.ts';
+
+const opt = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Use ${max} characters or fewer.`)
+    .optional()
+    .transform((v) => v || undefined);
+const recordId = z
+  .union([z.uuid(), z.literal('')])
+  .optional()
+  .transform((v) => v || undefined);
+const Form = z.object({
+  kind: z.enum(SUBMISSION_KIND_KEYS, 'Choose one.'),
+  recordType: z
+    .union([z.enum(RECORD_TYPE_KEYS), z.literal('')])
+    .optional()
+    .transform((v) => v || undefined),
+  recordId,
+  contractNo: opt(60),
+  message: z.string().trim().min(20, 'Tell us more, in at least 20 characters.').max(5000, 'Use 5,000 characters or fewer.'),
+  evidenceUrl: z
+    .union([z.url({ protocol: /^https?$/, error: 'Enter a full web address that starts with https://.' }), z.literal('')])
+    .optional()
+    .transform((v) => v || undefined),
+  contactName: opt(120),
+  contactEmail: z
+    .union([z.email('Enter an email address such as name@example.com.'), z.literal('')])
+    .optional()
+    .transform((v) => v || undefined),
+  website: z.string().optional(),
+});
+
+let state = emptyForm();
+let code: string | null = null;
+if (Astro.request.method === 'POST') {
+  const r = await handleForm(Astro.request, Form, async ({ website, ...data }) => {
+    // A hidden field that only automated senders fill in.
+    if (website) throw new AppError(422, 'Leave the box named “Website” empty and send again. It is there to catch automated senders.');
+    await hit(`submit:${pseudonym(Astro.locals.ip)}`, 6, 3600);
+    code = await submit(data, Astro.locals.viewer);
+  });
+  state = r.state;
+}
+const q = readQuery(
+  Astro.url,
+  z.object({ kind: z.enum(SUBMISSION_KIND_KEYS).optional(), type: z.enum(RECORD_TYPE_KEYS).optional(), id: z.uuid().optional(), label: text }),
+);
+const v = state.values;
+const type = v['recordType'] || q.type;
+const id = v['recordId'] || q.id;
+const contractNo = v['contractNo'] || (q.type === 'contract' ? q.label : undefined);
+const about = contractNo
+  ? { label: `Contract ${contractNo}` }
+  : type && id
+    ? await labelFor({ type: type as (typeof RECORD_TYPE_KEYS)[number], id }, Astro.locals.viewer)
+    : null;
+const kind = v['kind'] || q.kind || (about ? 'correction' : undefined);
+if (state.message) Astro.response.status = 422;
+---
+
+<Base
+  title="Correct or dispute a record"
+  description="Tell us when a record is wrong, dispute a record about you, or send us a public document. We answer every request."
+>
+  <PageHead
+    title={code ? 'We have your request' : 'Correct or dispute a record'}
+    lead={code ? undefined : 'You do not need an account. A person reads every request, and you get a code to follow what happens.'}
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Corrections' }]}
+  />
+  <div class="shell">
+    {code ? (
+      <div class="max-w-[65ch]">
+        <p>Your code is</p>
+        <p class="mt-2 text-3xl font-bold tracking-wide select-all">{code}</p>
+        <p class="mt-5">
+          <strong>Write it down now.</strong> It is the only way to see our answer, and we cannot send it again.
+        </p>
+        <p class="mt-3">We aim to look at disputes within 3 working days and at other requests within 10.</p>
+        <p class="mt-7">
+          <a class="btn btn-primary" href="/corrections/track">
+            Track this request
+          </a>
+        </p>
+      </div>
+    ) : (
+      <div class="grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,40rem)_minmax(0,20rem)]">
+        <form method="post" class="grid gap-7" novalidate>
+          {state.message && (
+            <Notice tone="bad" role="alert">
+              <p>{state.message}</p>
+            </Notice>
+          )}
+          {about && (
+            <div class="border-l-4 border-accent pl-4">
+              <p class="text-sm text-ink-3">About this record</p>
+              <p class="font-semibold">{about.label}</p>
+            </div>
+          )}
+          <input type="hidden" name="recordType" value={contractNo ? '' : about ? type : ''} />
+          <input type="hidden" name="recordId" value={contractNo ? '' : about ? id : ''} />
+          <input type="hidden" name="contractNo" value={contractNo} />
+          <fieldset class="grid gap-1" aria-describedby={state.errors['kind'] ? 'kind-error' : undefined}>
+            <legend class="field-label mb-1">What is this about?</legend>
+            {SUBMISSION_KIND_KEYS.map((k) => (
+              <label class="check">
+                <input type="radio" name="kind" value={k} checked={k === kind} required />
+                <span>{SUBMISSION_KIND[k]}</span>
+              </label>
+            ))}
+            {state.errors['kind'] && (
+              <p class="field-error" id="kind-error">
+                {state.errors['kind']}
+              </p>
+            )}
+          </fieldset>
+          <Field
+            name="message"
+            label="What should change, and why?"
+            hint="Point to the exact words or number. Leave out ID numbers, home addresses and other private details."
+            rows={7}
+            value={v['message']}
+            error={state.errors['message']}
+            required
+            maxlength={5000}
+          />
+          <Field
+            name="evidenceUrl"
+            label="Link to a public document that shows it"
+            type="url"
+            inputmode="url"
+            optional
+            value={v['evidenceUrl']}
+            error={state.errors['evidenceUrl']}
+          />
+          <Field name="contactName" label="Your name" optional autocomplete="name" value={v['contactName']} error={state.errors['contactName']} />
+          <Field
+            name="contactEmail"
+            label="Your email"
+            type="email"
+            optional
+            autocomplete="email"
+            hint="Only if you want a person to be able to write to you. We use it for nothing else."
+            value={v['contactEmail']}
+            error={state.errors['contactEmail']}
+          />
+          <div class="hidden" aria-hidden="true">
+            <label>
+              Leave this empty
+              <input name="website" tabindex="-1" autocomplete="off" />
+            </label>
+          </div>
+          <div>
+            <button class="btn btn-primary">Send request</button>
+          </div>
+        </form>
+        <aside class="text-[0.9375rem]">
+          <h2 class="text-lg">What happens next</h2>
+          <ol class="mt-3 grid list-decimal gap-2.5 pl-5">
+            <li>A person reads it. Disputes go first.</li>
+            <li>If a record may be wrong, we mark it “Disputed” in public while we check.</li>
+            <li>We correct it, or we explain why we did not.</li>
+            <li>Every change stays visible in the record’s history.</li>
+          </ol>
+          <h2 class="mt-8 text-lg">Your privacy</h2>
+          <p class="mt-2 text-ink-2">
+            Your request is not published. We delete names and email addresses one year after we answer. <a href="/policies/privacy">Privacy notice</a>
+          </p>
+          <p class="mt-6">
+            <a href="/corrections/track">I already have a code</a>
+          </p>
+        </aside>
+      </div>
+    )}
+  </div>
+</Base>

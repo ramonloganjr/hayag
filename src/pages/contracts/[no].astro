@@ -1,0 +1,114 @@
+---
+import Icon from '../../components/ui/Icon.astro';
+import Notice from '../../components/ui/Notice.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Base from '../../layouts/Base.astro';
+import { regionLabel } from '../../domain/regions.ts';
+import { formatDate, formatPeso, formatStamp } from '../../lib/format.ts';
+import { AppError } from '../../server/errors.ts';
+import { pathParam } from '../../server/http.ts';
+import { contractByNo, contractsVersion } from '../../server/queries/contracts.ts';
+
+const v = await contractsVersion();
+const found = v && (await contractByNo(v.version.id, pathParam(Astro.params.no)));
+if (!found) throw new AppError(404, 'No contract has that number.');
+const { contract: c, contractors } = found;
+const FLAGS: Record<string, string> = {
+  dates_reversed: 'The source lists a completion date earlier than the start date. Both are shown as printed.',
+  budget_not_stated: 'The source lists no budget for this contract.',
+  contractor_not_stated: 'The source names no contractor.',
+  location_outside_philippines: 'The coordinates in the source fall outside the Philippines, so they are not reliable.',
+};
+const said = (x: string | null) => x ?? 'Not stated in the source';
+---
+
+<Base
+  title={`Contract ${c.contractNo}`}
+  description={`${c.description}. Budget ${formatPeso(c.budget, true)}, ${regionLabel(c.regionCode)}, ${c.year ?? 'year not stated'}.`}
+>
+  <PageHead title={c.description} crumbs={[{ label: 'Home', href: '/' }, { label: 'Contracts', href: '/contracts' }, { label: c.contractNo }]} />
+  <div class="shell grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div>
+      <dl class="kv border-t border-line pt-5 text-base">
+        <dt>Contract number</dt>
+        <dd>{c.contractNo}</dd>
+        <dt>Budget</dt>
+        <dd class="font-semibold">{formatPeso(c.budget)}</dd>
+        <dt>Status</dt>
+        <dd>
+          {said(c.status)}
+          {c.progress !== null && `, ${c.progress}% complete`}
+        </dd>
+        <dt>Type of work</dt>
+        <dd>
+          {c.workType}
+          {c.category && c.category !== c.workType && <span class="block text-sm text-ink-2">Source category: {c.category}</span>}
+        </dd>
+        <dt>Region</dt>
+        <dd>
+          <a href={`/contracts?region=${c.regionCode}`}>{regionLabel(c.regionCode)}</a>
+        </dd>
+        <dt>Office</dt>
+        <dd>{said(c.office)}</dd>
+        <dt>Started</dt>
+        <dd>{c.startedOn ? formatDate(c.startedOn) : 'Not stated in the source'}</dd>
+        <dt>Completed</dt>
+        <dd>{c.completedOn ? formatDate(c.completedOn) : 'Not stated in the source'}</dd>
+        <dt>Program</dt>
+        <dd>{said(c.program)}</dd>
+        <dt>Source of funds</dt>
+        <dd>{said(c.fundSource)}</dd>
+        {c.lat !== null && c.lng !== null && (
+          <>
+            <dt>Location</dt>
+            <dd>
+              <a
+                href={`https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lng}#map=14/${c.lat}/${c.lng}`}
+                rel="noopener external"
+                class="inline-flex items-center gap-1.5"
+              >
+                {c.lat.toFixed(5)}, {c.lng.toFixed(5)} on OpenStreetMap <Icon name="external" size={14} />
+              </a>
+            </dd>
+          </>
+        )}
+      </dl>
+      {c.flags
+        .filter((x) => FLAGS[x])
+        .map((x) => (
+          <Notice class="mt-5">
+            <p class="text-sm">{FLAGS[x]}</p>
+          </Notice>
+        ))}
+    </div>
+    <div>
+      <h2 class="text-xl">{contractors.length > 1 ? 'Contractors, in a joint venture' : 'Contractor'}</h2>
+      <ul class="mt-3">
+        {contractors.map(({ contractor: x }) => (
+          <li class="border-t border-line py-3">
+            <a href={`/contractors/${encodeURIComponent(x.key)}`} class="font-semibold">
+              {x.name}
+            </a>
+            <p class="text-sm text-ink-2">{x.licenseNo ? `License ${x.licenseNo}` : 'No license number in the source'}</p>
+          </li>
+        ))}
+        {contractors.length === 0 && <li class="border-t border-line py-3 text-ink-2">Not stated in the source</li>}
+      </ul>
+      {c.contractorRaw && <p class="text-sm text-ink-3">As printed: {c.contractorRaw}</p>}
+      <h2 class="mt-9 text-xl">Where this comes from</h2>
+      <p class="mt-2 text-ink-2">
+        Row {c.rowNumber} of <a href={`/datasets/${v!.dataset.slug}`}>{v!.dataset.title}</a>, version {v!.version.version}, read on{' '}
+        {formatStamp(v!.version.retrievedAt)}. Being listed is not a sign of wrongdoing.
+      </p>
+      <p class="mt-3">
+        <a
+          href={`/corrections?type=contract&label=${encodeURIComponent(c.contractNo)}&from=${encodeURIComponent(Astro.url.pathname)}`}
+          class="inline-flex items-center gap-1.5"
+        >
+          <Icon name="flag" size={15} />
+          Report a problem
+        </a>
+      </p>
+    </div>
+  </div>
+</Base>

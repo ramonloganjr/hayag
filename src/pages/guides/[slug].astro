@@ -1,0 +1,17 @@
+---
+import { getCollection, render } from 'astro:content';
+import Article from '../../layouts/Article.astro';
+
+export const prerender = true;
+export async function getStaticPaths() {
+  const all = (await getCollection('guides')).sort((a, b) => a.data.order - b.data.order);
+  const siblings = all.map((e) => ({ href: `/guides/${e.id}`, title: e.data.title }));
+  return all.map((entry) => ({ params: { slug: entry.id }, props: { entry, siblings } }));
+}
+const { entry, siblings } = Astro.props;
+const { Content } = await render(entry);
+---
+
+<Article {...entry.data} section="Guides" {siblings}>
+  <Content />
+</Article>

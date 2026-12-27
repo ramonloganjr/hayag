@@ -1,0 +1,192 @@
+---
+import Mark from '../components/ui/Mark.astro';
+import PageHead from '../components/ui/PageHead.astro';
+import SectionIndex from '../components/ui/SectionIndex.astro';
+import Base from '../layouts/Base.astro';
+import {
+  CASE_STAGE,
+  CASE_STAGE_KEYS,
+  CITIZENSHIP_FINDING,
+  CITIZENSHIP_FINDING_KEYS,
+  EVIDENCE,
+  EVIDENCE_KEYS,
+  RELATIONSHIP_BASIS,
+  RELATIONSHIP_BASIS_KEYS,
+  VERIFICATION,
+  VERIFICATION_KEYS,
+} from '../domain/vocab.ts';
+import { REVIEW_STEP, REVIEW_STEP_KEYS } from '../domain/roles.ts';
+export const prerender = true;
+const STEPS = [
+  ['Find', 'We list each public source, what it holds, and whether it lets software read it.'],
+  ['Retrieve', 'We download the document or file and store the original unchanged, with its address, the date and a digital fingerprint.'],
+  ['Read', 'Software extracts the text, or the rows and columns. Scanned pages go through text recognition.'],
+  ['Check quality', 'Software counts empty cells, repeated rows, impossible dates and unreadable numbers. Problems are listed, not removed.'],
+  ['Match names', 'When two records might be about the same person or company, software suggests the match. A person confirms or rejects it.'],
+  ['Write the record', 'A researcher states what the document shows, how strong the evidence is, and what it does not show.'],
+  ['Review', 'Records that could harm a reputation pass three checks by people. Quotations are compared word for word with the source.'],
+  [
+    'Publish and watch',
+    'The record goes public with its sources. We re-read laws and decisions every month and rosters every week, and flag changes to a person.',
+  ],
+] as const;
+---
+
+<Base title="How we work" description="How records are found, checked and published, and what each evidence, verification and case label means.">
+  <PageHead
+    title="How we work"
+    lead="From a public document to a published record, and what every label on this site means."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'How we work' }]}
+  />
+  <div class="shell grid gap-x-14 gap-y-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
+    <SectionIndex
+      label="Sections"
+      items={[
+        { href: '#steps', label: 'From source to record' },
+        { href: '#evidence', label: 'Evidence labels' },
+        { href: '#verification', label: 'Verification labels' },
+        { href: '#citizenship', label: 'Citizenship findings' },
+        { href: '#stages', label: 'Case stages' },
+        { href: '#connections', label: 'Connections' },
+        { href: '#figures', label: 'Figures' },
+        { href: '#coverage', label: 'What is missing' },
+      ]}
+    />
+    <div class="grid min-w-0 gap-16">
+      <section id="steps">
+        <h2>From source to record</h2>
+        <ol class="mt-5">
+          {STEPS.map(([t, d], i) => (
+            <li class="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-4 border-t border-line py-4 md:grid-cols-[2rem_11rem_minmax(0,1fr)]">
+              <span class="font-semibold text-accent">{i + 1}</span>
+              <h3 class="text-base">{t}</h3>
+              <p class="max-w-[60ch] text-ink-2 max-md:col-start-2">{d}</p>
+            </li>
+          ))}
+        </ol>
+        <h3 class="mt-9">The three checks</h3>
+        <p class="mt-2 text-ink-2">Each reviewer confirms one sentence. They cannot approve without it.</p>
+        <dl class="mt-4">
+          {REVIEW_STEP_KEYS.map((k) => (
+            <div class="grid gap-x-8 gap-y-1 border-t border-line py-4 md:grid-cols-[11rem_minmax(0,1fr)]">
+              <dt class="font-semibold">{REVIEW_STEP[k].label}</dt>
+              <dd>{REVIEW_STEP[k].attest}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section id="evidence">
+        <h2>Evidence labels</h2>
+        <p class="mt-2 max-w-[65ch] text-ink-2">
+          Each record shows the strongest source behind it. The fuller the mark, the stronger the source. A split mark means sources conflict.
+        </p>
+        <dl class="mt-5">
+          {EVIDENCE_KEYS.map((k) => (
+            <div class="grid gap-x-4 gap-y-1 border-t border-line py-4 md:grid-cols-[14rem_minmax(0,1fr)]">
+              <dt class="flex gap-4 font-semibold">
+                <Mark evidence={k} size={20} class="mt-0.5" />
+                {EVIDENCE[k].label}
+              </dt>
+              <dd class="text-ink-2 max-md:pl-[1.9rem]">{EVIDENCE[k].plain}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section id="verification">
+        <h2>Verification labels</h2>
+        <dl class="mt-5">
+          {VERIFICATION_KEYS.map((k) => (
+            <div class="grid gap-x-8 gap-y-1 border-t border-line py-4 md:grid-cols-[14rem_minmax(0,1fr)]">
+              <dt class="font-semibold">{VERIFICATION[k].label}</dt>
+              <dd class="text-ink-2">{VERIFICATION[k].plain}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section id="citizenship">
+        <h2>Citizenship findings</h2>
+        <p class="mt-2 max-w-[65ch] text-ink-2">
+          We record what a court or an official document says. We never infer citizenship from ancestry, birthplace, residence, property or family.
+        </p>
+        <dl class="mt-5">
+          {CITIZENSHIP_FINDING_KEYS.map((k) => (
+            <div class="grid gap-x-8 gap-y-1 border-t border-line py-4 md:grid-cols-[14rem_minmax(0,1fr)]">
+              <dt class="font-semibold">{CITIZENSHIP_FINDING[k].label}</dt>
+              <dd class="text-ink-2">{CITIZENSHIP_FINDING[k].plain}</dd>
+            </div>
+          ))}
+        </dl>
+        <p class="mt-4">
+          <a href="/guides/dual-citizenship">Dual citizenship explained</a>
+        </p>
+      </section>
+      <section id="stages">
+        <h2>Case stages</h2>
+        <dl class="mt-5">
+          {CASE_STAGE_KEYS.map((k) => (
+            <div class="grid gap-x-8 gap-y-1 border-t border-line py-4 md:grid-cols-[14rem_minmax(0,1fr)]">
+              <dt class="font-semibold">{CASE_STAGE[k].label}</dt>
+              <dd class="text-ink-2">{CASE_STAGE[k].plain}</dd>
+            </div>
+          ))}
+        </dl>
+        <p class="mt-4">
+          <a href="/guides/case-stages">The stages of a case</a>
+        </p>
+      </section>
+      <section id="connections">
+        <h2>Connections</h2>
+        <dl class="mt-5">
+          {RELATIONSHIP_BASIS_KEYS.map((k) => (
+            <div class="grid gap-x-8 gap-y-1 border-t border-line py-4 md:grid-cols-[14rem_minmax(0,1fr)]">
+              <dt class="font-semibold">{RELATIONSHIP_BASIS[k].label}</dt>
+              <dd class="text-ink-2">{RELATIONSHIP_BASIS[k].plain}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section id="figures">
+        <h2>Figures</h2>
+        <div class="prose mt-4">
+          <p>
+            Every total, chart and count is worked out from the database when you open the page. Under each chart we say what is measured, for whom, over what
+            period, from which source, and what is missing.
+          </p>
+          <ul>
+            <li>
+              Contract figures are <strong>budgets</strong>, not payments. The source lists payment fields, but all of them are zero.
+            </li>
+            <li>Amounts are in Philippine pesos and are not adjusted for inflation.</li>
+            <li>
+              When contractors share a contract, we do not split its budget between them. We report shared contracts separately, so nothing is counted twice.
+            </li>
+            <li>A contract with no budget is counted as a contract and left out of peso totals. We say how many there are.</li>
+          </ul>
+        </div>
+      </section>
+      <section id="coverage">
+        <h2>What is missing</h2>
+        <div class="prose mt-4">
+          <p>
+            The <a href="/overview#coverage">overview</a> shows live counts of what we hold against what exists. The main gaps are:
+          </p>
+          <ul>
+            <li>
+              <strong>Local officials.</strong> The election commission’s site refuses automated access, and no other source we may read lists every mayor, vice
+              mayor, board member, councilor and barangay official. We add them only when we obtain a list from the publisher.
+            </li>
+            <li>
+              <strong>Official records behind official sites that block software.</strong> Until a person downloads them by hand, we rely on court decisions,
+              laws and named news reports, and label them as such.
+            </li>
+            <li>
+              <strong>Company ownership.</strong> The Securities and Exchange Commission sells company filings one document at a time, and filings on who really
+              owns a company are not public.
+            </li>
+          </ul>
+          <p>If a person or record is not here, it means we do not have it. It does not mean anything else.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+</Base>

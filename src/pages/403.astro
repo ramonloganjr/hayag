@@ -1,0 +1,13 @@
+---
+import Base from '../layouts/Base.astro';
+Astro.response.status = 403;
+---
+
+<Base title="Not allowed" noindex>
+  <div class="shell pt-16">
+    <h1>Your role cannot open this page</h1>
+    <p class="measure mt-4 text-lg text-ink-2">
+      Ask a super administrator if you need access. You can go back to your <a href="/workspace">workspace</a> or the <a href="/">home page</a>.
+    </p>
+  </div>
+</Base>

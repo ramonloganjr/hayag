@@ -1,0 +1,163 @@
+---
+import { z } from 'zod';
+import Connections from '../components/islands/Connections.tsx';
+import Empty from '../components/ui/Empty.astro';
+import Evidence from '../components/ui/Evidence.astro';
+import PageHead from '../components/ui/PageHead.astro';
+import Base from '../layouts/Base.astro';
+import { RELATIONSHIP_BASIS, RELATIONSHIP_KIND } from '../domain/vocab.ts';
+import { plural } from '../lib/format.ts';
+import { readQuery, text } from '../server/http.ts';
+import { listContractors } from '../server/queries/contracts.ts';
+import { awaitingReview } from '../server/queries/findings.ts';
+import { listOfficials } from '../server/queries/officials.ts';
+import { listRelationships, neighbours } from '../server/queries/relationships.ts';
+
+const viewer = Astro.locals.viewer;
+const q = readQuery(Astro.url, z.object({ focus: text, q: text }));
+const [stored, waiting] = await Promise.all([listRelationships(viewer), awaitingReview()]);
+const hits = q.q ? await Promise.all([listOfficials({ q: q.q, status: 'all', per: 8 }, viewer), listContractors({ q: q.q, per: 8, sort: 'count' })]) : null;
+let graph = q.focus ? await neighbours(q.focus, viewer) : null;
+const missing = Boolean(q.focus && !graph);
+if (!graph && !q.q) {
+  // Start from a published relationship if there is one, otherwise from the contractor with the most contracts.
+  const start = stored[0]?.subject?.focus ?? (await listContractors({ sort: 'count', per: 1 }).then((r) => r.rows[0] && `contractor:${r.rows[0].key}`));
+  if (start) graph = await neighbours(start, viewer);
+}
+const name = (id: string) => graph?.nodes.find((n) => n.id === id)?.label ?? id;
+---
+
+<Base
+  title="Connections"
+  description="See how officials, companies, offices and court cases connect, with the document behind every link."
+  noindex={Boolean(q.focus)}
+>
+  <PageHead
+    title="Connections"
+    lead="How officials, companies, offices and cases link to one another. Every line has a source you can open."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Connections' }]}
+  >
+    <form method="get" role="search" class="mt-7 flex max-w-xl items-end gap-2">
+      <div class="field flex-1">
+        <label for="cq">Start from an official or a company</label>
+        <input class="input" id="cq" name="q" type="search" value={q.q} required minlength="2" />
+      </div>
+      <button class="btn btn-primary">Find</button>
+    </form>
+  </PageHead>
+  <div class="shell">
+    {missing && (
+      <p class="mb-8" role="status">
+        Nothing published matches that address. Here is another starting point.
+      </p>
+    )}
+    {hits && (
+      <section class="border-t border-line pt-6" aria-label="Matches">
+        <h2 class="text-xl">Choose a starting point</h2>
+        {hits[0].total + hits[1].total === 0 && <p class="mt-3 text-ink-2">Nothing matches “{q.q}”. Try a last name or one word of a company name.</p>}
+        <div class="mt-4 grid gap-x-14 gap-y-8 md:grid-cols-2">
+          {hits[0].rows.length > 0 && (
+            <div>
+              <h3>Officials</h3>
+              <ul class="mt-2">
+                {hits[0].rows.map((o) => (
+                  <li class="border-t border-line py-2.5">
+                    <a href={`?focus=person:${o.slug}`}>{o.name}</a> <span class="text-ink-2">{o.office}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {hits[1].rows.length > 0 && (
+            <div>
+              <h3>Contractors</h3>
+              <ul class="mt-2">
+                {hits[1].rows.map((c) => (
+                  <li class="border-t border-line py-2.5">
+                    <a href={`?focus=${encodeURIComponent(`contractor:${c.key}`)}`}>{c.name}</a>{' '}
+                    <span class="text-ink-2">{plural(c.contractCount, 'contract')}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </section>
+    )}
+    {graph && (
+      <>
+        <section class="border-t border-line pt-8" aria-label="Diagram">
+          <Connections client:load initial={graph} />
+          <ul class="mt-6 flex flex-wrap gap-x-8 gap-y-2 text-sm text-ink-2" aria-label="Line styles">
+            {(
+              [
+                ['documented', undefined],
+                ['alleged', '7 5'],
+                ['analytical', '1.5 5'],
+              ] as const
+            ).map(([k, dash]) => (
+              <li class="flex items-center gap-2.5">
+                <svg width="34" height="6" aria-hidden="true">
+                  <path d="M0 3H34" stroke="currentColor" stroke-width="2" stroke-dasharray={dash} />
+                </svg>
+                <span>
+                  <strong class="font-semibold text-ink">{RELATIONSHIP_BASIS[k].label}.</strong> {RELATIONSHIP_BASIS[k].plain}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section class="pt-14" id="list">
+          <h2>The same connections as a list</h2>
+          <p class="mt-2 text-ink-2">Starting from {name(graph.focus)}. A connection is not evidence of wrongdoing.</p>
+          <ul class="mt-5">
+            {graph.edges.map((e) => (
+              <li class="grid gap-x-10 gap-y-1.5 border-t border-line py-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+                <p>{e.statement}</p>
+                <p class="flex flex-wrap items-center gap-x-4 text-sm">
+                  <Evidence value={e.evidence} />
+                  <a href={e.sourceHref}>{e.source}</a>
+                </p>
+              </li>
+            ))}
+            {graph.edges.length === 0 && <li class="border-t border-line py-4 text-ink-2">No published connections yet.</li>}
+          </ul>
+        </section>
+      </>
+    )}
+    <section class="pt-16">
+      <h2>Documented relationships</h2>
+      {stored.length === 0 ? (
+        <div class="mt-5">
+          <Empty title="No relationship records are published yet">
+            <p>
+              {waiting.relationship
+                ? `${plural(waiting.relationship, 'record')} linking officials and companies ${waiting.relationship === 1 ? 'is' : 'are'} waiting for review.`
+                : 'None are waiting for review.'}{' '}
+              The diagram above already covers offices held and joint ventures, which come from public rosters and contracts.
+            </p>
+          </Empty>
+        </div>
+      ) : (
+        <ul class="mt-5">
+          {stored.map((r) => (
+            <li class="grid gap-x-10 gap-y-2 border-t border-line py-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+              <div>
+                <p class="font-semibold">
+                  {RELATIONSHIP_KIND[r.kind]}: {r.subject?.name} and {r.object?.name}
+                </p>
+                <p class="mt-1 text-ink-2">{r.statement}</p>
+              </div>
+              <p class="text-sm">
+                <Evidence value={r.evidence} />
+                <a href={`/relationships/${r.id}`} class="mt-1 block">
+                  Record and sources
+                </a>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  </div>
+</Base>

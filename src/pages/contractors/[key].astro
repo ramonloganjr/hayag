@@ -1,0 +1,226 @@
+---
+import Chart, { type ChartSpec } from '../../components/islands/Chart.tsx';
+import Figure from '../../components/ui/Figure.astro';
+import Notice from '../../components/ui/Notice.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Totals from '../../components/ui/Totals.astro';
+import Base from '../../layouts/Base.astro';
+import { regionLabel } from '../../domain/regions.ts';
+import { formatInt, formatPeso, formatPesoShort, plural } from '../../lib/format.ts';
+import { AppError } from '../../server/errors.ts';
+import { pathParam } from '../../server/http.ts';
+import { contractorBreakdown, contractorByKey, contractsVersion, jointPartners, listContracts } from '../../server/queries/contracts.ts';
+
+const v = await contractsVersion();
+const key = pathParam(Astro.params.key);
+const c = v && (await contractorByKey(key));
+if (!v || !c) throw new AppError(404, 'No contractor at this address.');
+const [b, partners, top] = await Promise.all([
+  contractorBreakdown(v.version.id, key),
+  jointPartners(key),
+  listContracts(v.version.id, { contractor: key, per: 10 }),
+]);
+const years = b.byYear.filter((r) => r.key);
+const spec: ChartSpec = {
+  kind: 'stack',
+  unit: 'peso',
+  height: 300,
+  categories: years.map((y) => y.key!),
+  series: [
+    { name: 'Alone', values: years.map((y) => y.solo_value) },
+    { name: 'In joint ventures', values: years.map((y) => y.joint_value), color: 5 },
+  ],
+};
+const variants = c.nameVariants.filter((n) => n !== c.name);
+---
+
+<Base title={c.name} description={`${c.name} is named in ${plural(c.contractCount, 'public works contract')} from ${c.firstYear} to ${c.lastYear}.`}>
+  <PageHead title={c.name} crumbs={[{ label: 'Home', href: '/' }, { label: 'Contractors', href: '/contractors' }, { label: c.name }]}>
+    <p class="mt-3 text-ink-2">
+      {c.licenseNo ? `Contractor license ${c.licenseNo}` : 'The source gives no license number for this name.'}
+      {c.formerName && `. Formerly ${c.formerName}`}
+    </p>
+    <p class="mt-3 text-sm">
+      <a href={`/connections?focus=${encodeURIComponent(`contractor:${c.key}`)}`}>See joint venture partners as a diagram</a>
+    </p>
+  </PageHead>
+  <div class="shell">
+    <Totals
+      items={[
+        {
+          label: 'Contracts that name it',
+          value: formatInt(c.contractCount),
+          note: c.firstYear === c.lastYear ? String(c.firstYear) : `${c.firstYear} to ${c.lastYear}`,
+        },
+        { label: 'Budget of contracts held alone', value: formatPesoShort(c.soloValue) },
+        { label: 'Budget of joint ventures', value: formatPesoShort(c.jointValue), note: 'The source does not say each partner’s share' },
+      ]}
+    />
+    <p class="mt-4 max-w-[75ch] text-sm text-ink-2">These are approved budgets, not payments. Being listed is not a sign of wrongdoing.</p>
+    {c.licenseFlag && (
+      <Notice class="mt-5" title={`The source prints “${c.licenseFlag}” beside this license`}>
+        <p class="text-sm">We repeat the source’s wording. We have not checked it with the Philippine Contractors Accreditation Board.</p>
+      </Notice>
+    )}
+
+    <div class="grid gap-x-16 gap-y-14 pt-12 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <Figure
+        id="years"
+        level={2}
+        title="Budgets by year"
+        measure="Budgets of contracts that name this company, held alone and in joint ventures."
+        population="Contracts on the public works transparency portal that name this company."
+        period={`${c.firstYear} to ${c.lastYear}`}
+        source={{ label: v.source.name, href: `/datasets/${v.dataset.slug}` }}
+        method="Philippine pesos, not adjusted for inflation. A joint venture’s full budget is counted."
+        missing="Contracts with no budget in the source are left out."
+        limits="The joint venture figures overstate this company’s part, because partners’ shares are not published."
+      >
+        <Chart client:visible spec={spec} label={`Budgets by year for ${c.name}`} />
+        <table slot="table" class="table">
+          <thead>
+            <tr>
+              <th scope="col">Year</th>
+              <th scope="col" class="num">
+                Alone
+              </th>
+              <th scope="col" class="num">
+                Joint ventures
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {years.map((y) => (
+              <tr>
+                <th scope="row">{y.key}</th>
+                <td class="num">{formatPeso(y.solo_value, true)}</td>
+                <td class="num">{formatPeso(y.joint_value, true)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Figure>
+      <div class="grid content-start gap-10">
+        <section>
+          <h2 class="text-xl">Where</h2>
+          <table class="table mt-2">
+            <thead>
+              <tr>
+                <th scope="col">Region</th>
+                <th scope="col" class="num">
+                  Contracts
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {b.byRegion
+                .toSorted((x, y) => y.solo + y.joint - x.solo - x.joint)
+                .slice(0, 8)
+                .map((r) => (
+                  <tr>
+                    <th scope="row" class="font-normal">
+                      {regionLabel(r.key)}
+                    </th>
+                    <td class="num">{formatInt(r.solo + r.joint)}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </section>
+        <section>
+          <h2 class="text-xl">Type of work</h2>
+          <table class="table mt-2">
+            <thead>
+              <tr>
+                <th scope="col">Type</th>
+                <th scope="col" class="num">
+                  Contracts
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {b.byType
+                .toSorted((x, y) => y.solo + y.joint - x.solo - x.joint)
+                .map((r) => (
+                  <tr>
+                    <th scope="row" class="font-normal">
+                      {r.key}
+                    </th>
+                    <td class="num">{formatInt(r.solo + r.joint)}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </div>
+
+    <section class="pt-14">
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <h2>Largest contracts</h2>
+        <a href={`/contracts?contractor=${encodeURIComponent(c.key)}`}>All {formatInt(top.total)}</a>
+      </div>
+      <div class="table-frame mt-4">
+        <table class="table table-stack" role="table">
+          <thead>
+            <tr role="row">
+              <th scope="col" role="columnheader">
+                Contract
+              </th>
+              <th scope="col" role="columnheader">
+                Region
+              </th>
+              <th scope="col" role="columnheader" class="num">
+                Year
+              </th>
+              <th scope="col" role="columnheader" class="num">
+                Budget
+              </th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {top.rows.map((r) => (
+              <tr role="row">
+                <th scope="row" role="rowheader">
+                  <a href={`/contracts/${encodeURIComponent(r.contractNo)}`} class="font-medium">
+                    {r.description}
+                  </a>
+                </th>
+                <td role="cell" data-label="Region">
+                  <span>{regionLabel(r.regionCode)}</span>
+                </td>
+                <td role="cell" data-label="Year" class="num">
+                  <span>{r.year}</span>
+                </td>
+                <td role="cell" data-label="Budget" class="num">
+                  <span>{formatPeso(r.budget, true)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    {partners.length > 0 && (
+      <section class="pt-14">
+        <h2>Joint venture partners</h2>
+        <p class="mt-2 text-ink-2">Joint ventures are common and lawful.</p>
+        <ul class="mt-4 grid gap-x-14 md:grid-cols-2">
+          {partners.map((p) => (
+            <li class="flex items-baseline justify-between gap-5 border-t border-line py-2.5">
+              <a href={`/contractors/${encodeURIComponent(p.key)}`}>{p.name}</a>
+              <span class="shrink-0 text-ink-2">{plural(p.contracts, 'contract')}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+    {variants.length > 0 && (
+      <p class="mt-10 text-sm text-ink-2">
+        Also printed as: {variants.slice(0, 8).join('; ')}
+        {variants.length > 8 && ` and ${variants.length - 8} more`}
+      </p>
+    )}
+  </div>
+</Base>

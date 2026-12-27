@@ -1,0 +1,358 @@
+---
+import { SITE } from '../config/site.ts';
+import Chart, { type ChartSpec } from '../components/islands/Chart.tsx';
+import Figure from '../components/ui/Figure.astro';
+import Icon from '../components/ui/Icon.astro';
+import Ladder from '../components/ui/Ladder.astro';
+import Stage from '../components/ui/Stage.astro';
+import Base from '../layouts/Base.astro';
+import { CASE_LADDER, RECORD_TYPE, type RecordType } from '../domain/vocab.ts';
+import { env } from '../lib/env.ts';
+import { formatDate, formatInt, formatPeso, formatPesoShort, formatStamp, percent, share } from '../lib/format.ts';
+import { statsBy } from '../server/queries/contracts.ts';
+import { yearRows } from '../server/queries/figures.ts';
+import { caseBySlug } from '../server/queries/findings.ts';
+import { coverage, latestDecisions, overview } from '../server/queries/overview.ts';
+
+const viewer = Astro.locals.viewer;
+const [o, c, decisions, feature] = await Promise.all([
+  overview(viewer),
+  coverage(viewer),
+  latestDecisions(5),
+  env().FEATURED_CASE ? caseBySlug(env().FEATURED_CASE, viewer) : null,
+]);
+const v = o.contractsVersion;
+const flood = v ? yearRows(await statsBy(v.version.id, 'year', { workType: 'Flood control and drainage' })).filter((r) => r.withBudget > 0) : [];
+const floodSpec: ChartSpec = {
+  kind: 'column',
+  unit: 'peso',
+  height: 300,
+  categories: flood.map((r) => String(r.year)),
+  series: [{ name: 'Budget', values: flood.map((r) => r.budget) }],
+  links: flood.map((r) => `/contracts?workType=Flood+control+and+drainage&year=${r.year}`),
+};
+const floodTotal = flood.reduce((a, r) => a + r.budget, 0);
+
+const waiting = (Object.entries(o.waiting) as [RecordType, number][]).filter(([, n]) => n > 0);
+const PLURAL: Partial<Record<RecordType, string>> = {
+  citizenship: 'citizenship records',
+  disclosure: 'financial disclosures',
+  case: 'legal cases',
+  relationship: 'relationships',
+};
+---
+
+<Base
+  title={SITE.name}
+  home
+  jsonLd={[
+    {
+      '@type': 'WebSite',
+      name: SITE.name,
+      url: Astro.site?.href,
+      description: SITE.description,
+      inLanguage: 'en-PH',
+      author: { '@type': 'Organization', name: SITE.name },
+      potentialAction: { '@type': 'SearchAction', target: `${Astro.site?.href}search?q={query}`, 'query-input': 'required name=query' },
+    },
+  ]}
+>
+  <section class="shell grid gap-x-16 gap-y-12 pt-10 pb-14 md:pt-16 md:pb-20 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+    <div>
+      <h1 class="text-4xl font-[660] [font-stretch:92%]">
+        <span class="block" data-line>
+          Check the record
+        </span>
+        <span class="block" data-line>
+          on the officials
+        </span>
+        <span class="block" data-line>
+          who govern us.
+        </span>
+      </h1>
+      <p class="mt-6 max-w-[52ch] text-lg text-ink-2" data-line>
+        Offices held, citizenship rulings, financial disclosures, public contracts and court cases in the Philippines. Every statement links to the document
+        behind it.
+      </p>
+      <form action="/search" method="get" role="search" class="mt-8 max-w-[38rem]" data-line>
+        <label for="home-q" class="font-medium">
+          Search a name, case, company or place
+        </label>
+        <div class="mt-2 flex gap-2">
+          <input class="input min-h-13 text-lg" id="home-q" name="q" type="search" autocomplete="off" required minlength="2" />
+          <button class="btn btn-primary min-h-13 px-5">
+            <Icon name="search" size={20} />
+            Search
+          </button>
+        </div>
+        <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[0.9375rem] text-ink-2">
+          Try <a href="/search?q=dual+citizenship">dual citizenship</a>
+          <a href="/officials?office=senator">sitting senators</a>
+          <a href="/contracts?workType=Flood+control+and+drainage">flood control contracts</a>
+        </p>
+      </form>
+    </div>
+    <div class="lg:pt-3">
+      <h2 class="text-xl">An allegation is not a conviction</h2>
+      <p class="mt-1.5 text-ink-2">Every case here shows how far it has gone. There are six steps.</p>
+      <div class="mt-5">
+        <Ladder steps={CASE_LADDER} reached={6} live />
+      </div>
+      <p class="mt-4">
+        <a href="/guides/case-stages">What each step means</a>
+      </p>
+    </div>
+  </section>
+
+  {feature && (
+    <section class="border-t border-line bg-wash py-14">
+      <div class="shell grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <div>
+          <h2>Case study: {feature.record.title}</h2>
+          <p class="mt-3 max-w-[65ch] text-lg text-ink-2">{feature.record.summary}</p>
+          <p class="mt-5">
+            <a class="btn btn-primary" href={`/cases/${feature.record.slug}`}>
+              Follow the timeline
+            </a>
+          </p>
+        </div>
+        <div class="self-start border-t border-line pt-4 lg:border-t-0 lg:pt-1">
+          <Stage value={feature.record.stage} explain />
+          <p class="mt-4 text-sm text-ink-2">{feature.record.limits}</p>
+        </div>
+      </div>
+    </section>
+  )}
+
+  <section class="border-t border-line bg-wash py-14 md:py-18">
+    <div class="shell grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <div class="min-w-0">
+        <h2>How complete this is</h2>
+        <p class="mt-3 max-w-[60ch] text-ink-2">
+          No one publishes a full list of Philippine officials. This is how many sitting officials we have on file, against the number of seats.
+        </p>
+        <div class="table-frame mt-6">
+          <table class="table" data-bars>
+            <caption class="sr-only">Sitting officials on file by office</caption>
+            <thead>
+              <tr>
+                <th scope="col">Office</th>
+                <th scope="col" class="num">
+                  On file
+                </th>
+                <th scope="col" class="num">
+                  Seats
+                </th>
+                <th scope="col" class="sm:w-2/5 sm:min-w-32">
+                  Covered
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {c.sitting
+                .filter((s) =>
+                  [
+                    'president',
+                    'vice_president',
+                    'senator',
+                    'district_representative',
+                    'party_list_representative',
+                    'governor',
+                    'vice_governor',
+                    'mayor',
+                    'vice_mayor',
+                    'barangay_chair',
+                  ].includes(s.code),
+                )
+                .map((s) => {
+                  const p = s.seats ? percent(s.n, s.seats) : null;
+                  return (
+                    <tr>
+                      <th scope="row" class="font-medium">
+                        {s.n > 0 ? (
+                          <a class="plain-link" href={`/officials?office=${s.code}`}>
+                            {s.plural}
+                          </a>
+                        ) : (
+                          s.plural
+                        )}
+                      </th>
+                      <td class="num">{formatInt(s.n)}</td>
+                      <td class="num">{s.seats ? formatInt(s.seats) : <span class="text-ink-3">Not sourced</span>}</td>
+                      <td>
+                        {p === null ? (
+                          <span class="text-ink-3">Not known</span>
+                        ) : (
+                          <span class="flex items-center gap-3">
+                            <span class="h-2.5 flex-1 rounded-sm bg-wash-2 max-sm:hidden">
+                              <span data-bar class="block h-full rounded-sm bg-accent" style={`width:${Math.max(p, s.n > 0 ? 1 : 0)}%`} />
+                            </span>
+                            <span class="w-14 text-right tabular-nums">{share(s.n, s.seats!)}</span>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-3 text-sm text-ink-2">
+          Rosters read from <a href="/sources">Wikipedia</a> on {formatStamp(c.rosterAt)}, because official lists refuse automated access.{' '}
+          <a href="/methodology#coverage">How we count seats</a>
+        </p>
+      </div>
+      <div>
+        <h2 class="text-xl">What is still being checked</h2>
+        {o.waitingTotal > 0 ? (
+          <>
+            <p class="mt-3 text-ink-2">
+              <strong class="text-ink" data-count={o.waitingTotal}>
+                {formatInt(o.waitingTotal)}
+              </strong>{' '}
+              records about people are waiting for a reviewer. They stay private until a person has compared each one with its sources.
+            </p>
+            <ul class="mt-4 border-t border-line">
+              {waiting.map(([type, n]) => (
+                <li class="flex justify-between border-b border-line py-2">
+                  <span class="first-letter:uppercase">{PLURAL[type] ?? RECORD_TYPE[type].toLowerCase()}</span>
+                  <span class="tabular-nums">{formatInt(n)}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p class="mt-3 text-ink-2">Nothing is waiting for review.</p>
+        )}
+        <p class="mt-4">
+          <a href="/policies/publication">What has to happen before we publish</a>
+        </p>
+        <h2 class="mt-9 text-xl">What you can read now</h2>
+        <ul class="mt-3 grid gap-2">
+          <li>
+            <a href="/documents">{formatInt(o.documents)} documents</a>, {formatInt(o.readable)} of them readable here in full
+          </li>
+          <li>
+            <a href="/officials?status=all">{formatInt(o.people)} officials</a>, sitting and former
+          </li>
+          {o.contracts && (
+            <li>
+              <a href="/contracts">{formatInt(o.contracts.contracts)} public works contracts</a>, worth {formatPesoShort(o.contracts.budget)} in budgets
+            </li>
+          )}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  {v && flood.length > 0 && (
+    <section class="shell grid gap-x-16 gap-y-8 py-14 md:py-20 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
+      <div>
+        <h2>Follow the flood control money</h2>
+        <p class="mt-4 max-w-[48ch] text-ink-2">
+          The public works department listed {formatPesoShort(floodTotal)} in budgets for flood control and drainage contracts from {flood[0]!.year} to{' '}
+          {flood.at(-1)!.year}. You can search each contract by place, year or company.
+        </p>
+        <p class="mt-4 max-w-[48ch] text-ink-2">A contract on this list is not a sign of wrongdoing.</p>
+        <p class="mt-6 flex flex-wrap gap-3">
+          <a class="btn" href="/contracts?workType=Flood+control+and+drainage">
+            Search these contracts
+          </a>
+          <a class="btn btn-quiet" href="/contractors">
+            Browse contractors
+          </a>
+        </p>
+      </div>
+      <Figure
+        id="flood-by-year"
+        title="Flood control and drainage budgets by year"
+        measure="Total budget of contracts whose source category is flood control or drainage, by the year the contract is listed under."
+        population="Contracts of the Department of Public Works and Highways listed on its transparency portal, as copied by volunteers."
+        period={`${flood[0]!.year} to ${flood.at(-1)!.year}`}
+        source={{ label: v.source.name, href: `/datasets/${v.dataset.slug}` }}
+        method="Philippine pesos, not adjusted for inflation. Budgets are summed. They are not payments."
+        missing={`${formatInt(flood.reduce((a, r) => a + r.contracts - r.withBudget, 0))} of these contracts have no budget and are left out of the totals.`}
+        limits="Contracts that cover several types of work, or that the source files under a budget label, are not counted here."
+        csv="/api/v1/contracts/stats?by=year&workType=Flood+control+and+drainage&format=csv"
+      >
+        <Chart client:visible spec={floodSpec} label="Flood control and drainage budgets by year" />
+        <table slot="table" class="table">
+          <thead>
+            <tr>
+              <th scope="col">Year</th>
+              <th scope="col" class="num">
+                Contracts
+              </th>
+              <th scope="col" class="num">
+                Budget
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {flood.map((r) => (
+              <tr>
+                <th scope="row">{r.year}</th>
+                <td class="num">{formatInt(r.contracts)}</td>
+                <td class="num">{formatPeso(r.budget, true)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Figure>
+    </section>
+  )}
+
+  <section class="border-t border-line">
+    <div class="shell grid gap-x-16 gap-y-10 py-14 md:py-20 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <div>
+        <h2>Court decisions on file</h2>
+        <ul class="mt-5">
+          {decisions.map((d) => (
+            <li class="border-t border-line py-4">
+              <a href={`/documents/${d.slug}`} class="text-lg leading-snug font-semibold">
+                {d.title}
+              </a>
+              <p class="mt-1 text-ink-2">{d.summary}</p>
+              <p class="mt-1 text-sm text-ink-3">
+                {d.docketNo}, {formatDate(d.documentDate)}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <p class="border-t border-line pt-4">
+          <a href="/documents?kind=decision">All decisions</a>
+        </p>
+      </div>
+      <div>
+        <h2>New to this?</h2>
+        <ul class="mt-5">
+          {[
+            [
+              '/guides/dual-citizenship',
+              'Can a dual citizen hold office?',
+              'It depends on the office, and on how the person became a citizen of the other country.',
+            ],
+            ['/guides/case-stages', 'What does “charged” mean?', 'Plain meanings for the words used at each step of a case.'],
+            ['/guides/reading-salns', 'How to read a SALN', 'What officials must declare, and what the form cannot tell you.'],
+          ].map(([href, title, text]) => (
+            <li class="border-t border-line py-4">
+              <a href={href} class="text-lg leading-snug font-semibold">
+                {title}
+              </a>
+              <p class="mt-1 text-ink-2">{text}</p>
+            </li>
+          ))}
+        </ul>
+        <div class="border-t border-line pt-5">
+          <p class="font-semibold">Is something wrong?</p>
+          <p class="mt-1 text-ink-2">Anyone can ask for a correction or dispute a record. You do not need an account.</p>
+          <p class="mt-4">
+            <a class="btn" href="/corrections">
+              Correct or dispute a record
+            </a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

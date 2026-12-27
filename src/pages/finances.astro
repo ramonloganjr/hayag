@@ -1,0 +1,228 @@
+---
+import { z } from 'zod';
+import Chart, { type ChartSpec } from '../components/islands/Chart.tsx';
+import Empty from '../components/ui/Empty.astro';
+import Evidence from '../components/ui/Evidence.astro';
+import Figure from '../components/ui/Figure.astro';
+import PageHead from '../components/ui/PageHead.astro';
+import SalnNotice from '../components/ui/SalnNotice.astro';
+import Base from '../layouts/Base.astro';
+import { formatDate, formatInt, formatPeso, formatPesoShort, plural } from '../lib/format.ts';
+import { citationsFor } from '../server/citations.ts';
+import { intParam, readQuery } from '../server/http.ts';
+import { contractsVersion, statsTotal } from '../server/queries/contracts.ts';
+import { listDocuments } from '../server/queries/documents.ts';
+import { awaitingReview, listDisclosures } from '../server/queries/findings.ts';
+import { listRelationships } from '../server/queries/relationships.ts';
+
+const viewer = Astro.locals.viewer;
+const q = readQuery(Astro.url, z.object({ year: intParam }));
+const [rows, waiting, laws, version, links] = await Promise.all([
+  listDisclosures({ year: q.year }, viewer),
+  awaitingReview(),
+  listDocuments({ topic: 'disclosure', per: 20 }, viewer),
+  contractsVersion(),
+  listRelationships(viewer),
+]);
+const total = version ? await statsTotal(version.version.id) : null;
+const cites = await citationsFor(rows.map((r) => ({ type: 'disclosure', id: r.record.id })));
+const interests = links.filter((l) => ['business_interest', 'owner', 'director', 'relative_declared', 'co_owner_alleged'].includes(l.kind));
+const dates = [...new Set(rows.map((r) => r.record.asOf))];
+const spec: ChartSpec = {
+  kind: 'row',
+  unit: 'peso',
+  categories: rows.map((r) => r.person.name),
+  series: [{ name: 'Net worth', values: rows.map((r) => Number(r.record.netWorth)) }],
+  links: rows.map((r) => `/officials/${r.person.slug}#finances`),
+};
+const first = cites[0];
+---
+
+<Base
+  title="Financial disclosures and interests"
+  description="Statements of assets, liabilities and net worth of Philippine officials, their declared business interests, and public contracts, each with its source."
+>
+  <PageHead
+    title="Finances"
+    lead="What officials declared about their wealth and interests, and where public works money was assigned."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Finances' }]}
+  />
+  <section class="border-y border-line bg-wash">
+    <ul class="shell grid gap-x-12 py-3 md:grid-cols-3">
+      {[
+        ['#disclosures', 'Statements of net worth', `${plural(rows.length, 'statement')} published`],
+        ['#interests', 'Business and family interests', `${plural(interests.length, 'link')} published`],
+        ['/contracts', 'Public works contracts', total ? `${formatInt(total.contracts)} contracts, ${formatPesoShort(total.budget)}` : 'Not loaded'],
+      ].map(([href, title, note]) => (
+        <li class="border-b border-line py-4 last:border-0 md:border-0">
+          <a href={href} class="text-lg font-semibold">
+            {title}
+          </a>
+          <p class="mt-0.5 text-ink-2">{note}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="shell pt-14" id="disclosures">
+    <h2>Statements of assets, liabilities and net worth</h2>
+    <p class="mt-3 max-w-[65ch] text-ink-2">
+      Every public official must file a SALN each year. It lists what they own, what they owe, their business interests and relatives in government. A high or
+      rising net worth is not evidence of wrongdoing. <a href="/guides/reading-salns">How to read a SALN</a>
+    </p>
+    <div class="mt-6 max-w-[56rem]">
+      <SalnNotice />
+    </div>
+    {rows.length === 0 ? (
+      <div class="mt-8">
+        <Empty title="No disclosures are published yet">
+          <p>
+            {waiting.disclosure
+              ? `${plural(waiting.disclosure, 'statement')} ${waiting.disclosure === 1 ? 'is' : 'are'} waiting for a source check, a legal review and an editor’s approval.`
+              : 'None are waiting for review.'}
+          </p>
+          <p>You can already read the law and the court ruling on access to these statements below.</p>
+        </Empty>
+      </div>
+    ) : (
+      <div class="mt-10 grid gap-12">
+        <Figure
+          id="net-worth"
+          title="Declared net worth"
+          measure="Net worth each official declared: total assets minus total liabilities, as stated in the source."
+          population={`${plural(rows.length, 'official')} whose statement is published here. This is not every official.`}
+          period={
+            dates.length === 1
+              ? `As of ${formatDate(dates[0])}`
+              : `As of dates from ${formatDate(dates.toSorted()[0])} to ${formatDate(dates.toSorted().at(-1))}`
+          }
+          source={{ label: first?.source.name ?? 'Sources listed in each record', href: first ? `/documents/${first.document.slug}` : '#net-worth' }}
+          method="Philippine pesos at declared value, not adjusted. Officials declare real property at acquisition cost, not at market price."
+          missing="Officials with no published statement are not shown. That is not a sign of anything."
+          limits="The figures are declared by the officials themselves. Joint filings include a spouse’s assets, so filings are not strictly comparable."
+          csv="/api/v1/disclosures?format=csv&per=100"
+        >
+          <Chart client:visible spec={spec} label="Declared net worth by official" />
+          <table slot="table" class="table">
+            <thead>
+              <tr>
+                <th scope="col">Official</th>
+                <th scope="col">As of</th>
+                <th scope="col" class="num">
+                  Net worth
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr>
+                  <th scope="row">{r.person.name}</th>
+                  <td>{formatDate(r.record.asOf)}</td>
+                  <td class="num">{formatPeso(r.record.netWorth)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Figure>
+        <div class="table-frame">
+          <table class="table table-stack" role="table">
+            <caption class="sr-only">All published statements</caption>
+            <thead>
+              <tr role="row">
+                <th scope="col" role="columnheader">
+                  Official
+                </th>
+                <th scope="col" role="columnheader">
+                  As of
+                </th>
+                <th scope="col" role="columnheader" class="num">
+                  Assets
+                </th>
+                <th scope="col" role="columnheader" class="num">
+                  Liabilities
+                </th>
+                <th scope="col" role="columnheader" class="num">
+                  Net worth
+                </th>
+                <th scope="col" role="columnheader">
+                  Evidence
+                </th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {rows.map((r) => (
+                <tr role="row">
+                  <th scope="row" role="rowheader">
+                    <a href={`/officials/${r.person.slug}#finances`}>{r.person.name}</a>
+                  </th>
+                  <td role="cell" data-label="As of">
+                    <span>{formatDate(r.record.asOf)}</span>
+                  </td>
+                  <td role="cell" data-label="Assets" class="num">
+                    <span>{formatPeso(r.record.totalAssets)}</span>
+                  </td>
+                  <td role="cell" data-label="Liabilities" class="num">
+                    <span>{formatPeso(r.record.totalLiabilities)}</span>
+                  </td>
+                  <td role="cell" data-label="Net worth" class="num">
+                    <span>{formatPeso(r.record.netWorth)}</span>
+                  </td>
+                  <td role="cell" data-label="Evidence">
+                    <span>
+                      <Evidence value={r.record.evidence} />
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )}
+  </section>
+
+  <section class="shell pt-16" id="interests">
+    <h2>Business and family interests</h2>
+    <p class="mt-3 max-w-[65ch] text-ink-2">
+      Links between officials and companies or relatives in government, as stated in a source. A link is not a conflict of interest by itself.
+    </p>
+    {interests.length === 0 ? (
+      <p class="mt-6 border-y border-line py-8 text-ink-2">
+        None are published yet.{' '}
+        {waiting.relationship
+          ? `${plural(waiting.relationship, 'relationship')} of all kinds ${waiting.relationship === 1 ? 'is' : 'are'} waiting for review.`
+          : ''}
+      </p>
+    ) : (
+      <ul class="mt-6">
+        {interests.map((r) => (
+          <li class="border-t border-line py-4">
+            <p>{r.statement}</p>
+            <p class="mt-1.5 flex flex-wrap items-center gap-x-5 text-sm">
+              <Evidence value={r.evidence} />
+              <a href={`/relationships/${r.id}`}>Sources</a>
+            </p>
+          </li>
+        ))}
+      </ul>
+    )}
+    <p class="mt-5 max-w-[65ch] text-ink-2">
+      Company ownership is not published in bulk in the Philippines. The Securities and Exchange Commission’s registry refuses automated access, so ownership
+      records here are added by hand from certified documents. <a href="/sources">See every source and its limits</a>
+    </p>
+  </section>
+
+  <section class="shell pt-16">
+    <h2>Laws and rulings on disclosure</h2>
+    <ul class="mt-5">
+      {laws.rows.map((d) => (
+        <li class="border-t border-line py-4">
+          <a href={`/documents/${d.slug}`} class="font-semibold">
+            {d.title}
+          </a>
+          <p class="mt-1 text-ink-2">{d.summary}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+</Base>

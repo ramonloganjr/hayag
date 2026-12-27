@@ -1,0 +1,235 @@
+---
+import { z } from 'zod';
+import Icon from '../../../components/ui/Icon.astro';
+import Notice from '../../../components/ui/Notice.astro';
+import PageHead from '../../../components/ui/PageHead.astro';
+import RecordFoot from '../../../components/ui/RecordFoot.astro';
+import Base from '../../../layouts/Base.astro';
+import { DOCUMENT_KIND, RIGHTS } from '../../../domain/vocab.ts';
+import { formatBytes, formatDate, formatStamp, plural } from '../../../lib/format.ts';
+import { AppError } from '../../../server/errors.ts';
+import { intParam, readQuery, text } from '../../../server/http.ts';
+import { citedBy, documentBySlug, documentText, isReadable } from '../../../server/queries/documents.ts';
+import { findIn, paragraphs, partsOf } from '../../../server/reader.ts';
+import { publicReviewHistory } from '../../../server/review.ts';
+
+const viewer = Astro.locals.viewer;
+const found = await documentBySlug(Astro.params.slug!, viewer);
+if (!found) throw new AppError(404, 'No published document at this address.');
+const { document: d, source, versions } = found;
+const q = readQuery(Astro.url, z.object({ part: intParam, find: text }));
+const readable = isReadable(d);
+const latest = versions[0];
+const parts = readable && latest?.hasText ? partsOf((await documentText(latest.id)) ?? '') : [];
+const part = Math.min(q.part ?? 1, Math.max(parts.length, 1));
+const found2 = q.find ? findIn(parts, q.find) : null;
+const [cited, reviews] = await Promise.all([citedBy(d.id, viewer), publicReviewHistory([{ type: 'document', id: d.id }])]);
+const to = (p: number) => `?part=${p}${q.find ? `&find=${encodeURIComponent(q.find)}` : ''}#read`;
+const original = d.kind === 'roster' && latest ? latest.retrievedFrom : d.url;
+---
+
+<Base
+  title={d.title}
+  description={d.summary ?? `${DOCUMENT_KIND[d.kind]} from ${source.name}.`}
+  type="article"
+  jsonLd={{
+    '@type': d.kind === 'decision' || d.kind === 'statute' || d.kind === 'constitution' ? 'Legislation' : 'DigitalDocument',
+    name: d.title,
+    ...(d.docketNo ? { identifier: d.docketNo } : {}),
+    ...(d.documentDate ? { datePublished: d.documentDate } : {}),
+    publisher: { '@type': 'Organization', name: source.organization },
+    isBasedOn: d.url,
+  }}
+>
+  <PageHead title={d.title} crumbs={[{ label: 'Home', href: '/' }, { label: 'Documents', href: '/documents' }, { label: d.docketNo ?? DOCUMENT_KIND[d.kind] }]}>
+    <p class="mt-4 text-ink-2">
+      {[DOCUMENT_KIND[d.kind], d.docketNo && !d.title.includes(d.docketNo) ? d.docketNo : null, formatDate(d.documentDate ?? d.publishedOn)]
+        .filter(Boolean)
+        .join(', ')}
+    </p>
+    <div class="mt-6 flex flex-wrap gap-3">
+      <a class="btn btn-primary" href={original} rel="noopener external">
+        Read at {source.name}
+        <Icon name="external" size={16} />
+      </a>
+      {readable && latest?.storageKey && (
+        <a class="btn" href={`/documents/${d.slug}/file`} download>
+          <Icon name="download" size={16} />
+          Download our copy ({formatBytes(latest.byteSize)})
+        </a>
+      )}
+    </div>
+  </PageHead>
+  <div class="shell grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_21rem]">
+    <div class="min-w-0">
+      {d.summary && (
+        <>
+          <h2 class="text-xl">In short</h2>
+          <p class="mt-2 max-w-[68ch] text-lg">{d.summary}</p>
+        </>
+      )}
+      {d.legalContext && (
+        <>
+          <h2 class="mt-8 text-xl">Why it matters</h2>
+          <p class="mt-2 max-w-[68ch]">{d.legalContext}</p>
+        </>
+      )}
+
+      <section id="read" class="pt-12">
+        <h2>Read it here</h2>
+        {parts.length === 0 ? (
+          <Notice class="mt-4">
+            <p>
+              {d.kind === 'roster'
+                ? 'We do not show the roster’s text here. Its footnotes make claims about people that nobody has reviewed. Open the exact version we read at Wikipedia.'
+                : d.rights === 'link_only'
+                  ? 'The publisher holds the copyright, so we link to it and keep no copy of the text. We store a fingerprint of what we read, so a later change can be noticed.'
+                  : 'No readable text is stored for this document. Use the original instead.'}
+            </p>
+          </Notice>
+        ) : (
+          <>
+            <form method="get" action="#read" role="search" class="mt-4 flex max-w-xl items-end gap-2">
+              <div class="field flex-1">
+                <label for="find">Find words in this document</label>
+                <input class="input" id="find" name="find" type="search" value={q.find} minlength="2" />
+              </div>
+              <button class="btn">Find</button>
+            </form>
+            {found2 && (
+              <div class="mt-5 border-y border-line py-4">
+                <p class="font-semibold" role="status">
+                  {found2.total ? `${plural(found2.total, 'match', 'matches')} for “${q.find}”` : `“${q.find}” does not appear in this document`}
+                </p>
+                {found2.hits.length > 0 && (
+                  <ol class="mt-3 grid max-h-80 gap-2 overflow-y-auto text-[0.9375rem]" tabindex="0" aria-label="Matches">
+                    {found2.hits.map((h) => (
+                      <li>
+                        <a href={to(h.part)} class="plain-link font-quote text-ink-2">
+                          …{h.before}
+                          <mark class="bg-accent-wash font-semibold text-ink">{h.match}</mark>
+                          {h.after}…
+                        </a>
+                        {parts.length > 1 && <span class="ml-2 text-sm text-ink-3">part {h.part}</span>}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            )}
+            <div class="mt-6 max-w-[70ch] font-quote text-[1.0625rem] leading-[1.7] [&>p+p]:mt-4">
+              {paragraphs(parts[part - 1]!).map((p) => (
+                <p>{p}</p>
+              ))}
+            </div>
+            {parts.length > 1 && (
+              <nav aria-label="Parts of the document" class="mt-8 flex flex-wrap items-center gap-3 border-t border-line pt-4 text-sm">
+                {part > 1 && (
+                  <a class="btn btn-sm" href={to(part - 1)} rel="prev">
+                    <Icon name="back" size={16} />
+                    Previous part
+                  </a>
+                )}
+                <span class="text-ink-2">
+                  Part {part} of {parts.length}
+                </span>
+                {part < parts.length && (
+                  <a class="btn btn-sm" href={to(part + 1)} rel="next">
+                    Next part
+                    <Icon name="next" size={16} />
+                  </a>
+                )}
+              </nav>
+            )}
+            <p class="mt-6 max-w-[70ch] text-sm text-ink-2">
+              Software extracted this text from the copy we retrieved. For legal use, rely on the official copy.
+            </p>
+          </>
+        )}
+      </section>
+    </div>
+    <aside class="min-w-0 lg:sticky lg:top-24 lg:self-start">
+      <h2 class="text-xl">About this document</h2>
+      <dl class="mt-3 grid gap-3 border-t border-line pt-4 text-[0.9375rem] [&_dt]:text-sm [&_dt]:text-ink-3">
+        <div>
+          <dt>Read from</dt>
+          <dd>
+            <a href={`/sources#${source.slug}`}>{source.name}</a>
+            {source.organization !== source.name && `, ${source.organization}`}
+          </dd>
+        </div>
+        <div>
+          <dt>Document date</dt>
+          <dd>{formatDate(d.documentDate)}</dd>
+        </div>
+        {d.publishedOn && (
+          <div>
+            <dt>Published</dt>
+            <dd>{formatDate(d.publishedOn)}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Retrieved</dt>
+          <dd>{formatStamp(d.retrievedAt)}</dd>
+        </div>
+        <div>
+          <dt>Rights</dt>
+          <dd>{RIGHTS[d.rights].label}</dd>
+        </div>
+        {d.officialUrl && (
+          <div>
+            <dt>Official page</dt>
+            <dd>
+              <a href={d.officialUrl} rel="noopener external">
+                {new URL(d.officialUrl).hostname}
+              </a>
+            </dd>
+          </div>
+        )}
+      </dl>
+      <h2 class="mt-9 text-xl">Records that rely on it</h2>
+      <ul class="mt-3 border-t border-line text-[0.9375rem]">
+        {cited.records.map((r) => (
+          <li class="border-b border-line py-2.5">
+            <a href={r.href}>{r.label}</a>
+          </li>
+        ))}
+        {cited.terms > 0 && <li class="border-b border-line py-2.5">{plural(cited.terms, 'term of office', 'terms of office')}</li>}
+        {cited.records.length === 0 && cited.terms === 0 && <li class="py-2.5 text-ink-2">No published record cites it yet.</li>}
+      </ul>
+      <h2 class="mt-9 text-xl">Versions we have read</h2>
+      <ol class="mt-3 border-t border-line text-[0.9375rem]">
+        {versions.map((v) => (
+          <li class="border-b border-line py-2.5">
+            <p>
+              Version {v.version}, {formatStamp(v.retrievedAt)}
+            </p>
+            <p class="text-sm text-ink-2">
+              {formatBytes(v.byteSize)}
+              {v.pageCount && `, ${plural(v.pageCount, 'page')}`}
+              {readable && v.storageKey && v.version !== latest?.version && (
+                <>
+                  , <a href={`/documents/${d.slug}/file?v=${v.version}`}>download</a>
+                </>
+              )}
+            </p>
+            <p class="text-xs break-all text-ink-3">SHA-256 {v.sha256}</p>
+          </li>
+        ))}
+        {versions.length === 0 && <li class="py-2.5 text-ink-2">Not retrieved yet.</li>}
+      </ol>
+    </aside>
+  </div>
+  <div class="shell">
+    <RecordFoot
+      type="document"
+      id={d.id}
+      label={d.title}
+      state={d.state}
+      verification={d.verification}
+      lastVerifiedAt={d.lastVerifiedAt}
+      updatedAt={d.updatedAt}
+      review={reviews.get(d.id)}
+    />
+  </div>
+</Base>

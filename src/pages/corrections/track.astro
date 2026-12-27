@@ -1,0 +1,95 @@
+---
+import { z } from 'zod';
+import Field from '../../components/ui/Field.astro';
+import Notice from '../../components/ui/Notice.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Base from '../../layouts/Base.astro';
+import { SUBMISSION_KIND, SUBMISSION_STATE } from '../../domain/vocab.ts';
+import { formatStamp } from '../../lib/format.ts';
+import { pseudonym } from '../../server/auth.ts';
+import { AppError } from '../../server/errors.ts';
+import { emptyForm, handleForm } from '../../server/http.ts';
+import { hit } from '../../server/ratelimit.ts';
+import { cleanCode, track } from '../../server/submissions.ts';
+
+let state = emptyForm();
+let found: Awaited<ReturnType<typeof track>> = null;
+// The code is sent in the form body, so it never lands in a server log or browser history.
+if (Astro.request.method === 'POST') {
+  const r = await handleForm(Astro.request, z.object({ code: z.string().max(40) }), async (d) => {
+    await hit(`track:${pseudonym(Astro.locals.ip)}`, 20, 900);
+    const code = cleanCode(d.code);
+    found = code ? await track(code) : null;
+    if (!found) throw new AppError(422, 'No request has that code. Check each letter and number.', { code: 'Not found.' });
+  });
+  state = r.state;
+  if (state.message) Astro.response.status = 422;
+}
+const s = found as Awaited<ReturnType<typeof track>>;
+const PLAIN = {
+  received: 'It is waiting for a person to read it.',
+  in_review: 'Someone is checking it against the sources.',
+  accepted: 'We agreed and changed the record.',
+  declined: 'We checked and did not change the record.',
+} as const;
+---
+
+<Base title="Track a request">
+  <PageHead
+    title="Track a request"
+    lead="Enter the code you got when you sent it."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Corrections', href: '/corrections' }, { label: 'Track' }]}
+  />
+  <div class="shell">
+    <form method="post" class="flex max-w-lg flex-wrap items-end gap-3">
+      <Field
+        name="code"
+        label="Your code"
+        class="min-w-60 flex-1"
+        value={state.values['code']}
+        error={state.errors['code']}
+        required
+        autocomplete="off"
+        autocapitalize="characters"
+        spellcheck="false"
+        placeholder="ABCD-EFGH-JKMN"
+      />
+      <button class="btn btn-primary">Look it up</button>
+    </form>
+    {state.message && (
+      <Notice tone="bad" role="alert" class="mt-6 max-w-lg">
+        <p>{state.message}</p>
+      </Notice>
+    )}
+    {s && (
+      <section class="mt-12 max-w-[65ch] border-t border-line pt-7" aria-live="polite">
+        <h2>{SUBMISSION_STATE[s.state]}</h2>
+        <p class="mt-1 text-lg text-ink-2">{PLAIN[s.state]}</p>
+        <dl class="kv mt-6">
+          <dt>Request</dt>
+          <dd>{SUBMISSION_KIND[s.kind]}</dd>
+          {s.recordLabel && (
+            <>
+              <dt>About</dt>
+              <dd>{s.recordLabel}</dd>
+            </>
+          )}
+          <dt>Sent</dt>
+          <dd>{formatStamp(s.createdAt)}</dd>
+          {s.handledAt && (
+            <>
+              <dt>Last update</dt>
+              <dd>{formatStamp(s.handledAt)}</dd>
+            </>
+          )}
+        </dl>
+        {s.response && (
+          <>
+            <h3 class="mt-7">Our answer</h3>
+            <p class="mt-2 whitespace-pre-line">{s.response}</p>
+          </>
+        )}
+      </section>
+    )}
+  </div>
+</Base>

@@ -1,0 +1,293 @@
+---
+import { z } from 'zod';
+import Icon from '../../../components/ui/Icon.astro';
+import PageHead from '../../../components/ui/PageHead.astro';
+import Pages from '../../../components/ui/Pages.astro';
+import SectionIndex from '../../../components/ui/SectionIndex.astro';
+import Base from '../../../layouts/Base.astro';
+import { can } from '../../../domain/roles.ts';
+import { formatBytes, formatInt, formatStamp, plural, share } from '../../../lib/format.ts';
+import { AppError } from '../../../server/errors.ts';
+import { intParam, readQuery, text } from '../../../server/http.ts';
+import { compareVersions, stepsOf, versionsOf } from '../../../server/ingest/datasets.ts';
+import { datasetBySlug, datasetRows } from '../../../server/queries/datasets.ts';
+
+const staff = can(Astro.locals.user?.role, 'staff.view');
+const found = await datasetBySlug(Astro.params.slug!, staff);
+if (!found) throw new AppError(404, 'No public dataset at this address.');
+const { dataset: d, source } = found;
+const q = readQuery(Astro.url, z.object({ v: intParam, q: text, page: intParam, compare: intParam }));
+const versions = await versionsOf(d.id);
+const shown = versions.find((v) => (q.v ? v.version === q.v : v.state === 'loaded')) ?? versions[0];
+const isContracts = d.target === 'contracts';
+const steps = shown ? await stepsOf(shown.id) : [];
+const rows = shown && !isContracts ? await datasetRows(shown.id, { q: q.q, page: q.page }) : null;
+const other = q.compare && !isContracts ? versions.find((v) => v.version === q.compare) : null;
+const diff = shown && other && other.id !== shown.id ? await compareVersions(other.id, shown.id) : null;
+const cols = shown?.columns ?? [];
+const TYPE = { integer: 'Whole number', decimal: 'Number', date: 'Date', boolean: 'Yes or no', text: 'Text', empty: 'Empty' } as const;
+---
+
+<Base
+  title={d.title}
+  description={d.description.slice(0, 200)}
+  noindex={!d.isPublic}
+  jsonLd={{
+    '@type': 'Dataset',
+    name: d.title,
+    description: d.description,
+    license: d.license,
+    creator: { '@type': 'Organization', name: source.organization },
+    isBasedOn: d.url ?? source.url,
+    ...(shown ? { dateModified: shown.retrievedAt.toISOString() } : {}),
+  }}
+>
+  <PageHead title={d.title} lead={d.description} crumbs={[{ label: 'Home', href: '/' }, { label: 'Datasets', href: '/datasets' }, { label: d.title }]}>
+    <div class="mt-6 flex flex-wrap gap-3">
+      {isContracts && (
+        <a class="btn btn-primary" href="/contracts">
+          Search the contracts
+        </a>
+      )}
+      {shown && (
+        <a class="btn" href={`/datasets/${d.slug}/file?v=${shown.version}`} download>
+          <Icon name="download" size={16} />
+          Download the original ({formatBytes(shown.byteSize)})
+        </a>
+      )}
+      {d.url && (
+        <a class="btn btn-quiet" href={d.url} rel="noopener external">
+          Open at the publisher
+          <Icon name="external" size={15} />
+        </a>
+      )}
+    </div>
+  </PageHead>
+  <div class="shell grid gap-x-14 gap-y-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
+    <SectionIndex
+      label="Sections"
+      items={[
+        { href: '#about', label: 'About' },
+        ...(rows ? [{ href: '#rows', label: 'Rows' }] : []),
+        { href: '#problems', label: 'Known problems', count: shown?.quality.length ?? 0 },
+        { href: '#columns', label: 'Columns', count: cols.length },
+        { href: '#steps', label: 'How it was loaded' },
+        { href: '#versions', label: 'Versions', count: versions.length },
+      ]}
+    />
+    <div class="grid min-w-0 gap-16">
+      <section id="about">
+        <h2>About this dataset</h2>
+        <dl class="kv mt-5 text-base">
+          <dt>Published by</dt>
+          <dd>
+            <a href={`/sources#${source.slug}`}>{source.name}</a>
+          </dd>
+          <dt>What it covers</dt>
+          <dd>{d.population}</dd>
+          <dt>Limits</dt>
+          <dd>{d.limitations}</dd>
+          <dt>License</dt>
+          <dd>{d.license}</dd>
+          {shown && (
+            <>
+              <dt>This version</dt>
+              <dd>
+                Version {shown.version}, {formatInt(shown.rowCount ?? 0)} rows, read {formatStamp(shown.retrievedAt)}
+              </dd>
+            </>
+          )}
+        </dl>
+      </section>
+      {rows && shown && (
+        <section id="rows">
+          <h2>Rows</h2>
+          <form method="get" action="#rows" role="search" class="mt-4 flex max-w-xl items-end gap-2">
+            <input type="hidden" name="v" value={shown.version} />
+            <div class="field flex-1">
+              <label for="rq">Find in any column</label>
+              <input class="input" id="rq" name="q" type="search" value={q.q} />
+            </div>
+            <button class="btn">Find</button>
+          </form>
+          <div class="table-frame mt-5" tabindex="0" role="region" aria-label="Rows of the dataset">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col" class="num">
+                    Row
+                  </th>
+                  {cols.map((c) => (
+                    <th scope="col" class={c.type === 'integer' || c.type === 'decimal' ? 'num' : undefined}>
+                      {c.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.rows.map((r) => (
+                  <tr>
+                    <td class="num text-ink-3">{r.rowNumber}</td>
+                    {cols.map((c) => {
+                      const x = r.data[c.name];
+                      return (
+                        <td class={c.type === 'integer' || c.type === 'decimal' ? 'num' : undefined}>
+                          {x === null || x === undefined ? <span class="text-ink-3">Empty</span> : String(x)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages {...rows} noun="rows" />
+          <p class="mt-3 text-sm">
+            <a href={`/api/v1/datasets/${d.slug}/rows?v=${shown.version}&per=100&format=csv`} download>
+              Download these rows as CSV
+            </a>
+          </p>
+        </section>
+      )}
+      <section id="problems">
+        <h2>Known problems</h2>
+        <p class="mt-2 text-ink-2">Software checks every file on arrival. Nothing is dropped or corrected without being listed here.</p>
+        <ul class="mt-5">
+          {(shown?.quality ?? []).map((x) => (
+            <li class="grid grid-cols-[1fr_auto] gap-6 border-t border-line py-3">
+              <span class="flex gap-2.5">
+                <Icon name={x.severity === 'info' ? 'info' : 'alert'} class={x.severity === 'info' ? 'mt-0.5 text-ink-3' : 'mt-0.5 text-warn'} />
+                {x.message}
+              </span>
+              <span class="text-ink-2 tabular-nums">{plural(x.rows, 'row')}</span>
+            </li>
+          ))}
+          {!shown?.quality.length && <li class="border-t border-line py-3 text-ink-2">None found.</li>}
+        </ul>
+      </section>
+      <section id="columns">
+        <h2>Columns</h2>
+        <div class="table-frame mt-5" tabindex="0" role="region" aria-label="Columns of the dataset">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Column</th>
+                <th scope="col">Kind</th>
+                <th scope="col" class="num">
+                  Filled in
+                </th>
+                <th scope="col">Seems to be</th>
+                <th scope="col">Lowest</th>
+                <th scope="col">Highest</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cols.map((c) => (
+                <tr>
+                  <th scope="row">{c.name}</th>
+                  <td>{TYPE[c.type]}</td>
+                  <td class="num">{share(c.filled, c.filled + c.missing, 1)}</td>
+                  <td>{c.role ?? ''}</td>
+                  <td class="max-w-48 truncate">{c.min ?? ''}</td>
+                  <td class="max-w-48 truncate">{c.max ?? ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section id="steps">
+        <h2>How it was loaded</h2>
+        <ol class="mt-5">
+          {steps.map((s) => (
+            <li class="grid gap-x-8 gap-y-1 border-t border-line py-4 md:grid-cols-[2rem_minmax(0,1fr)_auto]">
+              <span class="font-semibold text-accent">{s.step}</span>
+              <div>
+                <p class="font-semibold">{s.name}</p>
+                <p class="text-ink-2">{s.detail}</p>
+              </div>
+              <p class="text-sm text-ink-2 tabular-nums">
+                {s.rowsIn !== null && `${formatInt(s.rowsIn)} rows in, `}
+                {s.rowsOut !== null && `${formatInt(s.rowsOut)} out`}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <section id="versions">
+        <h2>Versions</h2>
+        <p class="mt-2 text-ink-2">The original of every version is kept unchanged.</p>
+        <ol class="mt-5">
+          {versions.map((v) => (
+            <li class="border-t border-line py-4">
+              <p class="font-semibold">
+                Version {v.version}
+                {v.id === shown?.id && ', shown above'}
+              </p>
+              <p class="text-ink-2">
+                {formatStamp(v.retrievedAt)}, {formatInt(v.rowCount ?? 0)} rows, {formatBytes(v.byteSize)}
+                {v.state === 'failed' && '. This version did not load.'}
+              </p>
+              <p class="text-xs break-all text-ink-3">SHA-256 {v.sha256}</p>
+              {!isContracts && shown && v.id !== shown.id && v.state === 'loaded' && (
+                <p class="mt-1 text-sm">
+                  <a href={`?v=${shown.version}&compare=${v.version}#compare`}>Compare with version {shown.version}</a>
+                </p>
+              )}
+            </li>
+          ))}
+        </ol>
+        {diff && shown && other && (
+          <div id="compare" class="mt-6 border-t-2 border-ink pt-5">
+            <h3>
+              From version {other.version} to version {shown.version}
+            </h3>
+            <p class="mt-2">
+              {plural(diff.added, 'row')} added, {plural(diff.removed, 'row')} removed, {plural(diff.same, 'row')} the same. A row that changed counts as one
+              removed and one added.
+            </p>
+            {(
+              [
+                ['Added', diff.addedRows],
+                ['Removed', diff.removedRows],
+              ] as const
+            ).map(
+              ([name, list]) =>
+                list.length > 0 && (
+                  <div class="mt-5">
+                    <p class="font-semibold">
+                      {name}, first {list.length}
+                    </p>
+                    <div class="table-frame mt-2" tabindex="0" role="region" aria-label={`${name} rows`}>
+                      <table class="table">
+                        <thead>
+                          <tr>
+                            <th scope="col" class="num">
+                              Row
+                            </th>
+                            {cols.map((c) => (
+                              <th scope="col">{c.name}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[...list].map((r) => (
+                            <tr>
+                              <td class="num">{r.row_number}</td>
+                              {cols.map((c) => (
+                                <td>{String(r.data[c.name] ?? '')}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ),
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  </div>
+</Base>

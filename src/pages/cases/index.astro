@@ -1,0 +1,126 @@
+---
+import { z } from 'zod';
+import Empty from '../../components/ui/Empty.astro';
+import Evidence from '../../components/ui/Evidence.astro';
+import Field from '../../components/ui/Field.astro';
+import Filters from '../../components/ui/Filters.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Pages from '../../components/ui/Pages.astro';
+import Select from '../../components/ui/Select.astro';
+import Stage from '../../components/ui/Stage.astro';
+import Base from '../../layouts/Base.astro';
+import { SITE } from '../../config/site.ts';
+import { CASE_STAGE, CASE_STAGE_KEYS, CASE_TYPE, CASE_TYPE_KEYS } from '../../domain/vocab.ts';
+import { formatDate, plural } from '../../lib/format.ts';
+import { intParam, readQuery, text } from '../../server/http.ts';
+import { listDocuments } from '../../server/queries/documents.ts';
+import { awaitingReview, listCases, stageCounts } from '../../server/queries/findings.ts';
+
+const viewer = Astro.locals.viewer;
+const q = readQuery(
+  Astro.url,
+  z.object({ q: text, stage: z.enum(CASE_STAGE_KEYS).optional(), type: z.enum(CASE_TYPE_KEYS).optional(), abroad: z.literal('1').optional(), page: intParam }),
+);
+const [list, counts, waiting, decisions] = await Promise.all([
+  listCases({ q: q.q, stage: q.stage, type: q.type, international: q.abroad === '1', page: q.page }, viewer),
+  stageCounts(viewer),
+  awaitingReview(),
+  listDocuments({ topic: 'accountability', kind: 'decision', per: 12 }, viewer),
+]);
+const any = [...counts.values()].reduce((a, b) => a + b, 0) > 0;
+---
+
+<Base
+  title="Legal cases"
+  description="Investigations, charges, trials and judgments involving Philippine officials, each shown at the exact stage it has reached, with sources."
+>
+  <PageHead
+    title="Legal cases"
+    lead="Investigations, charges, trials and judgments involving public officials. Each one shows exactly how far it has gone."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Cases' }]}
+  />
+  <div class="border-y border-line bg-wash">
+    <p class="shell py-4 font-medium">{SITE.presumption}</p>
+  </div>
+  {!any ? (
+    <section class="shell pt-12">
+      <Empty title="No cases are published yet">
+        <p>
+          {waiting.case
+            ? `${plural(waiting.case, 'case')} ${waiting.case === 1 ? 'is' : 'are'} waiting for a source check, a legal review and an editor’s approval. We do not say who they involve until that is done.`
+            : 'None are waiting for review.'}
+        </p>
+        <p>The court decisions below are public now.</p>
+      </Empty>
+    </section>
+  ) : (
+    <>
+      <Filters label="Filter cases">
+        <Field name="q" label="Words or name" type="search" value={q.q} autocomplete="off" />
+        <Select
+          name="stage"
+          label="How far it has gone"
+          value={q.stage}
+          options={CASE_STAGE_KEYS.filter((k) => counts.get(k)).map((k) => ({ value: k, label: `${CASE_STAGE[k].label} (${counts.get(k)})` }))}
+        />
+        <Select name="type" label="Kind of case" value={q.type} options={CASE_TYPE_KEYS.map((k) => ({ value: k, label: CASE_TYPE[k].label }))} />
+        <Select name="abroad" label="Where" value={q.abroad} options={[{ value: '1', label: 'Foreign or international courts' }]} />
+      </Filters>
+      <section class="shell pt-6" data-results aria-label="Results">
+        <p class="font-semibold" data-count-line>
+          {plural(list.total, 'case')}
+        </p>
+        {list.total === 0 && (
+          <div class="mt-4">
+            <Empty title="No case matches those filters">
+              <p>
+                <a href="/cases">Show all cases</a>
+              </p>
+            </Empty>
+          </div>
+        )}
+        <ul class="mt-3">
+          {list.rows.map((c) => (
+            <li class="grid gap-x-12 gap-y-4 border-t border-line py-7 lg:grid-cols-[minmax(0,1fr)_17rem]" data-flip-id={c.id}>
+              <div>
+                <h2 class="text-xl">
+                  <a href={`/cases/${c.slug}`}>{c.title}</a>
+                </h2>
+                <p class="mt-1 text-sm text-ink-2">
+                  {CASE_TYPE[c.type].label}, {c.forum}
+                </p>
+                <p class="mt-3 max-w-[70ch]">{c.summary}</p>
+                {c.parties.length > 0 && (
+                  <p class="mt-3 text-sm text-ink-2">Officials and companies named: {c.parties.map((p) => p.personName ?? p.orgName).join(', ')}</p>
+                )}
+              </div>
+              <div class="grid content-start gap-3">
+                <Stage value={c.stage} explain />
+                <p class="text-sm text-ink-3">As of {formatDate(c.stageAsOf)}</p>
+                <Evidence value={c.evidence} />
+              </div>
+            </li>
+          ))}
+        </ul>
+        <Pages {...list} noun="cases" />
+      </section>
+    </>
+  )}
+  <section class="shell pt-16">
+    <h2>Court decisions on accountability</h2>
+    <ul class="mt-5 grid gap-x-14 lg:grid-cols-2">
+      {decisions.rows.map((d) => (
+        <li class="border-t border-line py-4">
+          <a href={`/documents/${d.slug}`} class="font-semibold">
+            {d.title}
+          </a>
+          <p class="mt-1 text-[0.9375rem] text-ink-2">{d.summary}</p>
+          <p class="mt-1 text-sm text-ink-3">{[d.docketNo, formatDate(d.documentDate)].filter(Boolean).join(', ')}</p>
+        </li>
+      ))}
+    </ul>
+    <p class="border-t border-line pt-4">
+      <a href="/documents?kind=decision">All decisions</a>
+    </p>
+  </section>
+</Base>
