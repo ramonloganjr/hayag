@@ -1,0 +1,11 @@
+node_modules
+dist
+.astro
+.e2e
+storage
+backups
+test-results
+playwright-report
+drizzle
+public
+package-lock.json

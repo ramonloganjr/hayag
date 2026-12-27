@@ -1,0 +1,9 @@
+{
+  "printWidth": 160,
+  "singleQuote": true,
+  "plugins": ["prettier-plugin-astro"],
+  "overrides": [
+    { "files": "*.astro", "options": { "parser": "astro" } },
+    { "files": "*.md", "options": { "proseWrap": "preserve" } }
+  ]
+}

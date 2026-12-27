@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.astro/
+.env
+.env.*
+!.env.example
+storage/*
+!storage/.gitkeep
+backups/
+.e2e/
+test-results/
+playwright-report/
+.DS_Store
+# Findings about people that no reviewer has approved yet. Never commit them.
+data/research/*
+!data/research/README.md

@@ -1,0 +1,86 @@
+{
+  "name": "hayag",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Hayag: an independent, nonpartisan record of Philippine public officials, built from public documents.",
+  "license": "(MIT AND CC-BY-4.0)",
+  "homepage": "https://github.com/ramonloganjr/hayag#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ramonloganjr/hayag.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ramonloganjr/hayag/issues"
+  },
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env ./node_modules/astro/bin/astro.mjs dev",
+    "build": "node --env-file-if-exists=.env ./node_modules/astro/bin/astro.mjs build",
+    "start": "node --env-file-if-exists=.env ./dist/server/entry.mjs",
+    "preview": "npm run build && npm start",
+    "check": "astro check && tsc --noEmit -p tsconfig.scripts.json",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
+    "db:setup": "tsx --env-file-if-exists=.env scripts/setup-db.ts",
+    "ingest": "tsx --env-file-if-exists=.env scripts/ingest.ts",
+    "worker": "tsx --env-file-if-exists=.env scripts/worker.ts",
+    "admin:create": "tsx --env-file-if-exists=.env scripts/create-user.ts",
+    "backup": "bash scripts/backup.sh",
+    "restore": "bash scripts/restore.sh",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:e2e": "playwright test",
+    "format": "prettier --write .",
+    "setup": "npm run db:migrate && npm run db:setup && npm run ingest -- all",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "@astrojs/node": "^11.2.2",
+    "@astrojs/react": "^7.1.11",
+    "@fontsource-variable/archivo": "^6.0.0",
+    "@fontsource-variable/literata": "^6.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "astro": "^7.5.3",
+    "csv-parse": "^7.0.3",
+    "drizzle-orm": "^0.45.4",
+    "echarts": "^6.1.0",
+    "fast-xml-parser": "^5.12.2",
+    "gsap": "^3.15.1",
+    "hyparquet": "^1.35.3",
+    "hyparquet-compressors": "^1.1.5",
+    "maplibre-gl": "^6.23.1",
+    "postgres": "^4.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0",
+    "tsx": "^4.23.16",
+    "unpdf": "^3.1.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/subset-font": "^2.3.0",
+    "drizzle-kit": "^0.31.11",
+    "prettier": "^3.10.3",
+    "prettier-plugin-astro": "^1.1.2",
+    "subset-font": "^2.10.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "domutils": "^4.0.0",
+    "css-what": "^8.1.0"
+  }
+}
