@@ -1,0 +1,127 @@
+---
+import { z } from 'zod';
+import Base from '../layouts/Base.astro';
+import PageHead from '../components/ui/PageHead.astro';
+import SectionIndex from '../components/ui/SectionIndex.astro';
+import { ENDPOINTS } from '../server/api-catalog.ts';
+export const prerender = true;
+
+type Prop = { type?: string; description?: string; enum?: string[] };
+const rows = ENDPOINTS.map((x) => {
+  const s = z.toJSONSchema(x.query, { io: 'input' }) as { properties?: Record<string, Prop>; required?: string[] };
+  return {
+    ...x,
+    id: x.path.replace(/[{}/]+/g, '-').replace(/^-|-$/g, ''),
+    params: Object.entries(s.properties ?? {}).map(([name, p]) => ({ name, ...p, required: s.required?.includes(name) })),
+  };
+});
+const origin = (Astro.site?.origin ?? '').replace(/\/$/, '');
+---
+
+<Base
+  title="Use our data"
+  description="A free, read-only REST API for every published record: officials, citizenship rulings, disclosures, cases, documents and contracts."
+>
+  <PageHead
+    title="Use our data"
+    lead="Every published record is available as JSON or CSV. It is free, and you do not need a key."
+    crumbs={[{ label: 'Home', href: '/' }, { label: 'Use our data' }]}
+  >
+    <div class="mt-6 flex flex-wrap gap-3">
+      <a class="btn btn-primary" href="/api/v1/openapi.json">
+        Get the OpenAPI file
+      </a>
+      <a class="btn" href="/api/v1/summary">
+        Try a request
+      </a>
+    </div>
+  </PageHead>
+  <div class="shell grid gap-x-14 gap-y-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
+    <SectionIndex
+      label="Sections"
+      items={[
+        { href: '#basics', label: 'Basics' },
+        { href: '#rules', label: 'Using it fairly' },
+        { href: '#endpoints', label: 'Addresses' },
+      ]}
+    />
+    <div class="grid min-w-0 gap-16">
+      <section id="basics">
+        <h2>Basics</h2>
+        <div class="prose mt-4">
+          <p>
+            Send a GET request to an address that starts with <code>{origin}/api/v1</code>. The answer has the records in <code>data</code>, and totals and
+            notes in <code>meta</code>.
+          </p>
+          <ul>
+            <li>
+              <strong>CSV.</strong> Where listed, add <code>format=csv</code>. Files open correctly in Excel and Google Sheets.
+            </li>
+            <li>
+              <strong>Pages.</strong> Use <code>page</code> and <code>per</code>. The most you can ask for at once is 100 records.
+            </li>
+            <li>
+              <strong>Limits.</strong> 120 requests a minute from one address. Past that you get status 429. For the whole contracts file, download{' '}
+              <a href="/datasets/dpwh-contracts">the dataset</a>.
+            </li>
+            <li>
+              <strong>Errors.</strong> Problems come back as <code>application/problem+json</code>, with a <code>title</code> that says what went wrong. Unknown
+              parameters are refused, so a typing mistake never returns the wrong data quietly.
+            </li>
+          </ul>
+        </div>
+      </section>
+      <section id="rules">
+        <h2>Using it fairly</h2>
+        <div class="prose mt-4">
+          <ul>
+            <li>
+              Show the case <strong>stage</strong> whenever you show a case. A charge is not a conviction.
+            </li>
+            <li>Keep the source links with the record.</li>
+            <li>Republic Act No. 6713 makes it unlawful to use SALN information for commercial purposes other than news.</li>
+            <li>Check back. Records are corrected, and some are disputed.</li>
+          </ul>
+        </div>
+      </section>
+      <section id="endpoints">
+        <h2>Addresses</h2>
+        <div class="mt-5">
+          {rows.map((x) => (
+            <article id={x.id} class="border-t border-line py-7">
+              <h3 class="text-lg">{x.title}</h3>
+              <p class="mt-1 break-words">
+                <code class="font-semibold">/api/v1{x.path}</code>
+              </p>
+              <p class="mt-2 max-w-[68ch] text-ink-2">
+                {x.about}
+                {x.csv && ' Also available as CSV.'}
+              </p>
+              {x.params.length > 0 && (
+                <dl class="mt-4 max-w-[52rem] text-[0.9375rem]">
+                  {x.params.map((p) => (
+                    <div class="grid gap-x-6 gap-y-0.5 border-t border-line py-2 sm:grid-cols-[9rem_minmax(0,1fr)]">
+                      <dt>
+                        <code>{p.name}</code>
+                        {p.required && <span class="text-sm text-ink-3"> required</span>}
+                      </dt>
+                      <dd class="min-w-0 break-words text-ink-2">
+                        {p.description}
+                        {p.enum && <span class="block text-sm">One of: {p.enum.join(', ')}</span>}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {!x.example.includes('example') && (
+                <p class="mt-3 text-sm break-all">
+                  <a href={`/api/v1${x.example}`}>/api/v1{x.example}</a>
+                </p>
+              )}
+            </article>
+          ))}
+        </div>
+      </section>
+    </div>
+  </div>
+</Base>
