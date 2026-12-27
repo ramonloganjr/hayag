@@ -1,0 +1,26 @@
+[
+  {
+    "slug": "test-court",
+    "name": "Test Court Library",
+    "organization": "Invented for the tests",
+    "kind": "court",
+    "url": "https://court.example.org/",
+    "holds": "Decisions that no court ever made"
+  },
+  {
+    "slug": "test-press",
+    "name": "Test Morning Paper",
+    "organization": "Invented for the tests",
+    "kind": "news",
+    "url": "https://paper.example.org/",
+    "holds": "Reports about people who do not exist"
+  },
+  {
+    "slug": "test-wire",
+    "name": "Test Evening Wire",
+    "organization": "Invented for the tests",
+    "kind": "news",
+    "url": "https://wire.example.org/",
+    "holds": "Reports about people who do not exist"
+  }
+]

@@ -1,0 +1,94 @@
+[
+  {
+    "slug": "test-decision-1",
+    "title": "Invented decision on the citizenship of Carla Halimbawa",
+    "kind": "decision",
+    "source": "test-court",
+    "url": "https://court.example.org/decisions/1",
+    "docketNo": "Test No. 1",
+    "documentDate": "2016-03-08",
+    "rights": "public_domain",
+    "summary": "An invented decision used only by the automated tests.",
+    "topics": ["test"]
+  },
+  {
+    "slug": "test-decision-2",
+    "title": "Invented decision on a renunciation",
+    "kind": "decision",
+    "source": "test-court",
+    "url": "https://court.example.org/decisions/2",
+    "docketNo": "Test No. 2",
+    "documentDate": "2013-04-16",
+    "rights": "public_domain",
+    "summary": "An invented decision used only by the automated tests.",
+    "topics": ["test"]
+  },
+  {
+    "slug": "test-decision-3",
+    "title": "Invented decision that closed a graft case",
+    "kind": "decision",
+    "source": "test-court",
+    "url": "https://court.example.org/decisions/3",
+    "docketNo": "Test No. 3",
+    "documentDate": "2022-09-14",
+    "rights": "public_domain",
+    "summary": "An invented decision used only by the automated tests.",
+    "topics": ["test"]
+  },
+  {
+    "slug": "test-decision-4",
+    "title": "Invented decision that has not been reviewed",
+    "kind": "decision",
+    "source": "test-court",
+    "url": "https://court.example.org/decisions/4",
+    "docketNo": "Test No. 4",
+    "documentDate": "2018-05-11",
+    "rights": "public_domain",
+    "summary": "An invented decision used only by the automated tests.",
+    "topics": ["test"]
+  },
+  {
+    "slug": "test-report-1",
+    "title": "Invented report: prosecutors file charges over a test bridge",
+    "kind": "news",
+    "source": "test-press",
+    "url": "https://paper.example.org/1",
+    "publishedOn": "2026-03-02",
+    "rights": "link_only",
+    "summary": "An invented report used only by the automated tests.",
+    "topics": ["test"]
+  },
+  {
+    "slug": "test-report-2",
+    "title": "Invented report: company named in test bridge charges",
+    "kind": "news",
+    "source": "test-wire",
+    "url": "https://wire.example.org/2",
+    "publishedOn": "2026-03-03",
+    "rights": "link_only",
+    "summary": "An invented report used only by the automated tests.",
+    "topics": ["test"]
+  },
+  {
+    "slug": "test-report-3",
+    "title": "Invented report: what test officials declared they own",
+    "kind": "news",
+    "source": "test-press",
+    "url": "https://paper.example.org/3",
+    "publishedOn": "2025-08-20",
+    "rights": "link_only",
+    "summary": "An invented report used only by the automated tests.",
+    "topics": ["test"]
+  },
+  {
+    "slug": "test-report-4",
+    "title": "Invented report: official denies holding a second passport",
+    "kind": "news",
+    "source": "test-wire",
+    "url": "https://wire.example.org/4",
+    "publishedOn": "2025-11-05",
+    "rights": "link_only",
+    "summary": "An invented report used only by the automated tests.",
+    "topics": ["test"]
+  }
+]

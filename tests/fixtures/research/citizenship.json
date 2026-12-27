@@ -1,0 +1,67 @@
+[
+  {
+    "person": "carla-halimbawa",
+    "finding": "natural_born_upheld",
+    "statement": "An invented ruling held that Carla Halimbawa is a natural-born Filipino.",
+    "officeSought": "President",
+    "decidedOn": "2016-03-08",
+    "legalEffect": "Allowed to run for office.",
+    "limits": "This finding is invented. It describes one day and says nothing about citizenship today.",
+    "evidence": "court_ruling",
+    "cites": [
+      {
+        "doc": "test-decision-1"
+      }
+    ]
+  },
+  {
+    "person": "benito-pangsubok",
+    "finding": "renunciation_lacking",
+    "country": "Testland",
+    "statement": "An invented ruling held that Pangsubok undid a renunciation by using a foreign passport afterwards.",
+    "officeSought": "Mayor",
+    "decidedOn": "2013-04-16",
+    "legalEffect": "Disqualified from the office won in 2010.",
+    "limits": "This finding is invented. It describes one day and says nothing about citizenship today.",
+    "evidence": "court_ruling",
+    "cites": [
+      {
+        "doc": "test-decision-2"
+      }
+    ]
+  },
+  {
+    "person": "andres-halimbawa",
+    "finding": "unresolved_claim",
+    "country": "Testland",
+    "statement": "An invented official said Halimbawa may hold a second passport. Halimbawa denies it. We have seen no document that settles it.",
+    "legalEffect": "None. No court or agency has ruled.",
+    "limits": "This claim is invented and unproven. It is shown to test how open questions look.",
+    "evidence": "conflicting",
+    "cites": [
+      {
+        "doc": "test-report-1"
+      },
+      {
+        "doc": "test-report-4",
+        "support": "contradicts"
+      }
+    ]
+  },
+  {
+    "person": "elena-nakatago",
+    "finding": "dual_by_birth",
+    "country": "Testland",
+    "statement": "An invented finding that stays in the review queue.",
+    "officeSought": "Governor",
+    "decidedOn": "2018-05-11",
+    "legalEffect": "None. Public pages must not mention this.",
+    "limits": "This finding is invented. It describes one day and says nothing about citizenship today.",
+    "evidence": "court_ruling",
+    "cites": [
+      {
+        "doc": "test-decision-4"
+      }
+    ]
+  }
+]

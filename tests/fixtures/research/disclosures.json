@@ -1,0 +1,145 @@
+[
+  {
+    "person": "andres-halimbawa",
+    "asOf": "2024-12-31",
+    "totalAssets": 465604461.4,
+    "totalLiabilities": 276736338,
+    "netWorth": 188868123.4,
+    "interests": ["Halimbawa Builders, Inc."],
+    "isJoint": false,
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-3",
+        "locator": "Entry 1"
+      }
+    ]
+  },
+  {
+    "person": "carla-halimbawa",
+    "asOf": "2024-12-31",
+    "totalAssets": 98000000,
+    "totalLiabilities": 12500000,
+    "netWorth": 85500000,
+    "interests": [],
+    "isJoint": true,
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-3",
+        "locator": "Entry 2"
+      }
+    ]
+  },
+  {
+    "person": "hector-dela-prueba",
+    "asOf": "2024-12-31",
+    "totalAssets": 31250000,
+    "totalLiabilities": 4000000.5,
+    "netWorth": 27249999.5,
+    "interests": [],
+    "isJoint": false,
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-3",
+        "locator": "Entry 3"
+      }
+    ]
+  },
+  {
+    "person": "diego-dela-prueba",
+    "asOf": "2024-12-31",
+    "totalAssets": 18000000,
+    "totalLiabilities": 0,
+    "netWorth": 18000000,
+    "interests": [],
+    "isJoint": false,
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-3",
+        "locator": "Entry 4"
+      }
+    ]
+  },
+  {
+    "person": "irene-kunwari",
+    "asOf": "2024-12-31",
+    "netWorth": 152300000,
+    "interests": [],
+    "isJoint": false,
+    "evidence": "news_report",
+    "note": "The invented report does not give assets or debts.",
+    "cites": [
+      {
+        "doc": "test-report-3",
+        "locator": "Entry 5"
+      }
+    ]
+  },
+  {
+    "person": "jaime-kunwari",
+    "asOf": "2024-12-31",
+    "totalAssets": 74500000,
+    "totalLiabilities": 9500000,
+    "netWorth": 65000000,
+    "interests": [],
+    "isJoint": false,
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-3",
+        "locator": "Entry 6"
+      }
+    ]
+  },
+  {
+    "person": "karina-kunwari",
+    "asOf": "2024-12-31",
+    "totalAssets": 12800000,
+    "totalLiabilities": 3300000,
+    "netWorth": 9400000,
+    "interests": [],
+    "isJoint": false,
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-3",
+        "locator": "Entry 7"
+      }
+    ]
+  },
+  {
+    "person": "lorna-siyasat",
+    "asOf": "2024-12-31",
+    "totalAssets": 5200000,
+    "totalLiabilities": 700000,
+    "netWorth": 4500000,
+    "interests": [],
+    "isJoint": false,
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-3",
+        "locator": "Entry 8"
+      }
+    ]
+  },
+  {
+    "person": "mario-siyasat",
+    "asOf": "2024-12-31",
+    "totalAssets": 221000000,
+    "totalLiabilities": 40000000,
+    "netWorth": 181000000,
+    "interests": [],
+    "isJoint": false,
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-3",
+        "locator": "Entry 9"
+      }
+    ]
+  }
+]

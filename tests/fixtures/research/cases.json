@@ -1,0 +1,249 @@
+[
+  {
+    "slug": "halimbawa-test-bridge",
+    "title": "People v. Halimbawa and others: test bridge project",
+    "docketNo": "TEST-26-CRM-0001",
+    "forum": "Sandiganbayan",
+    "type": "graft",
+    "stage": "charged",
+    "stageAsOf": "2026-03-02",
+    "summary": "An invented case. Prosecutors charged Andres Halimbawa and a company over a bridge that was paid for but never built. All of them deny it.",
+    "limits": "This case is invented. A charge is not a finding of guilt, and no court has ruled on it.",
+    "amount": 289000000,
+    "amountNote": "Contract price in the invented charge sheet",
+    "evidence": "news_report",
+    "parties": [
+      {
+        "person": "andres-halimbawa",
+        "role": "accused"
+      },
+      {
+        "organization": "halimbawa-builders",
+        "role": "named",
+        "note": "Named in the charge sheet, not accused"
+      }
+    ],
+    "events": [
+      {
+        "on": "2025-07-01",
+        "kind": "allegation",
+        "title": "A test engineer reports a missing bridge",
+        "evidence": "news_report",
+        "cites": [
+          {
+            "doc": "test-report-1"
+          }
+        ],
+        "precision": "month",
+        "stageAfter": "allegation"
+      },
+      {
+        "on": "2025-10-15",
+        "kind": "referral",
+        "title": "Investigators recommend charges",
+        "evidence": "news_report",
+        "cites": [
+          {
+            "doc": "test-report-1"
+          }
+        ],
+        "stageAfter": "investigation",
+        "detail": "The recommendation covers the invented project only."
+      },
+      {
+        "on": "2026-03-02",
+        "kind": "filing",
+        "title": "Prosecutors file graft charges",
+        "evidence": "news_report",
+        "cites": [
+          {
+            "doc": "test-report-1"
+          },
+          {
+            "doc": "test-report-2"
+          }
+        ],
+        "stageAfter": "charged"
+      },
+      {
+        "on": "2026-03-03",
+        "kind": "statement",
+        "title": "Halimbawa denies the charge",
+        "evidence": "news_report",
+        "cites": [
+          {
+            "doc": "test-report-2"
+          }
+        ]
+      }
+    ],
+    "cites": [
+      {
+        "doc": "test-report-1"
+      },
+      {
+        "doc": "test-report-2"
+      }
+    ]
+  },
+  {
+    "slug": "dela-prueba-test-office",
+    "title": "People v. Dela Prueba",
+    "docketNo": "TEST-19-CRM-0002",
+    "forum": "Sandiganbayan",
+    "type": "malversation",
+    "stage": "acquitted",
+    "stageAsOf": "2022-09-14",
+    "summary": "An invented case about office supplies. The court found that the prosecution did not prove it.",
+    "limits": "This case is invented. The acquittal is final and the accused must be treated as innocent.",
+    "evidence": "court_ruling",
+    "parties": [
+      {
+        "person": "hector-dela-prueba",
+        "role": "accused"
+      }
+    ],
+    "events": [
+      {
+        "on": "2019-02-01",
+        "kind": "filing",
+        "title": "Charges filed",
+        "evidence": "court_ruling",
+        "cites": [
+          {
+            "doc": "test-decision-3"
+          }
+        ],
+        "stageAfter": "charged"
+      },
+      {
+        "on": "2022-09-14",
+        "kind": "acquittal",
+        "title": "Acquitted",
+        "evidence": "court_ruling",
+        "cites": [
+          {
+            "doc": "test-decision-3"
+          }
+        ],
+        "stageAfter": "acquitted"
+      }
+    ],
+    "cites": [
+      {
+        "doc": "test-decision-3"
+      }
+    ]
+  },
+  {
+    "slug": "pangsubok-test-eligibility",
+    "title": "Petition to disqualify Benito Pangsubok",
+    "docketNo": "TEST-10-SPA-0003",
+    "forum": "Commission on Elections",
+    "type": "election",
+    "stage": "resolved_other",
+    "stageAsOf": "2013-04-16",
+    "summary": "An invented petition about whether a candidate had properly given up another citizenship.",
+    "limits": "This case is invented. It was about eligibility for one election and was not a criminal case.",
+    "evidence": "court_ruling",
+    "parties": [
+      {
+        "person": "benito-pangsubok",
+        "role": "respondent"
+      }
+    ],
+    "events": [
+      {
+        "on": "2013-04-16",
+        "kind": "judgment",
+        "title": "Candidate disqualified",
+        "evidence": "court_ruling",
+        "cites": [
+          {
+            "doc": "test-decision-2"
+          }
+        ],
+        "stageAfter": "resolved_other"
+      }
+    ],
+    "cites": [
+      {
+        "doc": "test-decision-2"
+      }
+    ]
+  },
+  {
+    "slug": "halimbawa-test-tribunal",
+    "title": "Invented request before a foreign court",
+    "forum": "Test Tribunal Abroad",
+    "type": "international",
+    "stage": "investigation",
+    "stageAsOf": "2026-05-20",
+    "summary": "An invented request for records about property abroad.",
+    "limits": "This case is invented. A charge is not a finding of guilt, and no court has ruled on it.",
+    "evidence": "news_report",
+    "isInternational": true,
+    "parties": [
+      {
+        "person": "andres-halimbawa",
+        "role": "named"
+      }
+    ],
+    "events": [
+      {
+        "on": "2026-05-20",
+        "kind": "asset_order",
+        "title": "Records requested",
+        "evidence": "news_report",
+        "cites": [
+          {
+            "doc": "test-report-2"
+          }
+        ],
+        "stageAfter": "investigation"
+      }
+    ],
+    "cites": [
+      {
+        "doc": "test-report-2"
+      }
+    ]
+  },
+  {
+    "slug": "nakatago-held-case",
+    "title": "Held test case that stays in review",
+    "docketNo": "TEST-18-QW-0004",
+    "forum": "Supreme Court",
+    "type": "quo_warranto",
+    "stage": "resolved_other",
+    "stageAsOf": "2018-05-11",
+    "summary": "An invented case that no reviewer has approved. Public pages must not mention it.",
+    "limits": "This case is invented and stays in the review queue during the tests.",
+    "evidence": "court_ruling",
+    "parties": [
+      {
+        "person": "diego-dela-prueba",
+        "role": "respondent"
+      }
+    ],
+    "events": [
+      {
+        "on": "2018-05-11",
+        "kind": "judgment",
+        "title": "Petition granted",
+        "evidence": "court_ruling",
+        "cites": [
+          {
+            "doc": "test-decision-4"
+          }
+        ],
+        "stageAfter": "resolved_other"
+      }
+    ],
+    "cites": [
+      {
+        "doc": "test-decision-4"
+      }
+    ]
+  }
+]

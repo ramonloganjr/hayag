@@ -1,0 +1,41 @@
+[
+  {
+    "slug": "benito-pangsubok",
+    "name": "Benito Pangsubok",
+    "aliases": ["Ben Pangsubok"],
+    "terms": [
+      {
+        "office": "mayor",
+        "place": "Subukan City",
+        "placeLevel": "city",
+        "region": "05",
+        "startedOn": "2010-06-30",
+        "endedOn": "2013-06-30",
+        "endReason": "Disqualified by an invented ruling",
+        "cites": [
+          {
+            "doc": "test-decision-2"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "elena-nakatago",
+    "name": "Elena Nakatago",
+    "terms": [
+      {
+        "office": "governor",
+        "place": "Albay",
+        "placeLevel": "province",
+        "startedOn": "2016-06-30",
+        "endedOn": "2019-06-30",
+        "cites": [
+          {
+            "doc": "test-decision-4"
+          }
+        ]
+      }
+    ]
+  }
+]

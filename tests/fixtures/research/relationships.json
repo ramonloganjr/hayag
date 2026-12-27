@@ -1,0 +1,83 @@
+[
+  {
+    "subject": "person:andres-halimbawa",
+    "object": "organization:halimbawa-builders",
+    "kind": "co_owner_alleged",
+    "basis": "alleged",
+    "statement": "An invented report calls Halimbawa an owner of the company. Halimbawa denies it.",
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-2"
+      }
+    ]
+  },
+  {
+    "subject": "organization:halimbawa-builders",
+    "object": "case:halimbawa-test-bridge",
+    "kind": "company_named",
+    "basis": "documented",
+    "statement": "The invented charge sheet names the company.",
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-1"
+      }
+    ]
+  },
+  {
+    "subject": "organization:halimbawa-builders",
+    "object": "organization:dpwh",
+    "kind": "awarded",
+    "basis": "documented",
+    "statement": "The company appears in the invented contracts.",
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-1"
+      }
+    ]
+  },
+  {
+    "subject": "person:andres-halimbawa",
+    "object": "organization:dpwh",
+    "kind": "office_held",
+    "basis": "documented",
+    "statement": "An invented post held for three years.",
+    "evidence": "news_report",
+    "cites": [
+      {
+        "doc": "test-report-1"
+      }
+    ],
+    "startedOn": "2019-07-01",
+    "endedOn": "2022-06-30"
+  },
+  {
+    "subject": "person:carla-halimbawa",
+    "object": "person:hector-dela-prueba",
+    "kind": "succeeded",
+    "basis": "documented",
+    "statement": "Carla Halimbawa took the seat after Hector Dela Prueba in an invented election.",
+    "evidence": "court_ruling",
+    "cites": [
+      {
+        "doc": "test-decision-1"
+      }
+    ],
+    "startedOn": "2016-06-30"
+  },
+  {
+    "subject": "person:diego-dela-prueba",
+    "object": "case:nakatago-held-case",
+    "kind": "party_to",
+    "basis": "documented",
+    "statement": "A link to the held case. It must stay hidden with it.",
+    "evidence": "court_ruling",
+    "cites": [
+      {
+        "doc": "test-decision-4"
+      }
+    ]
+  }
+]
