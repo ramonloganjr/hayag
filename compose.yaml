@@ -1,0 +1,102 @@
+# The whole platform on one server. See docs/deployment.md.
+# Reads SITE_URL, APP_SECRET and POSTGRES_PASSWORD from .env in this folder.
+name: hayag
+
+x-app: &app
+  image: hayag
+  build:
+    context: .
+    args:
+      SITE_URL: ${SITE_URL:?Set SITE_URL in .env, for example https://hayag.example}
+  environment: &settings
+    DATABASE_URL: postgres://hayag:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/hayag
+    SITE_URL: ${SITE_URL}
+    APP_SECRET: ${APP_SECRET:?Set APP_SECRET in .env}
+    INGEST_USER_AGENT: ${INGEST_USER_AGENT:-HayagResearchBot/0.1}
+    OPEN_SIGNUP: ${OPEN_SIGNUP:-true}
+    FEATURED_CASE: ${FEATURED_CASE:-}
+    TRUST_PROXY: 'true'
+  volumes:
+    - storage:/data/storage
+    - ./data/research:/app/data/research:ro
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hayag
+      POSTGRES_DB: hayag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U hayag -d hayag']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: ['sh', '-c', 'npm run db:migrate && npm run db:setup']
+    restart: 'no'
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ['node_modules/.bin/tsx', 'scripts/worker.ts']
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_URL: ${SITE_URL}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      web:
+        condition: service_healthy
+
+  # docker compose run --rm backup
+  # docker compose run --rm backup bash scripts/restore.sh /backups/<timestamp>
+  backup:
+    image: postgres:16
+    profiles: ['tools']
+    working_dir: /app
+    command: ['bash', 'scripts/backup.sh', '/backups']
+    environment:
+      DATABASE_URL: postgres://hayag:${POSTGRES_PASSWORD}@db:5432/hayag
+      STORAGE_DIR: /data/storage
+    volumes:
+      - ./scripts:/app/scripts:ro
+      - ./backups:/backups
+      - storage:/data/storage
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  database:
+  storage:
+  certificates:

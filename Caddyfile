@@ -1,0 +1,6 @@
+# Caddy gets and renews the HTTPS certificate. It replaces any X-Forwarded-For a
+# visitor sends, which is what TRUST_PROXY=true relies on.
+{$SITE_URL} {
+	encode zstd gzip
+	reverse_proxy web:4321
+}
