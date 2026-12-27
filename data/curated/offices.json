@@ -1,0 +1,152 @@
+[
+  {
+    "code": "president",
+    "title": "President",
+    "plural": "Presidents",
+    "branch": "executive",
+    "isElective": true,
+    "citizenshipRule": "Must be a natural-born Philippine citizen.",
+    "citizenshipBasis": "1987 Constitution, Article VII, Section 2",
+    "seats": 1
+  },
+  {
+    "code": "vice_president",
+    "title": "Vice president",
+    "plural": "Vice presidents",
+    "branch": "executive",
+    "isElective": true,
+    "citizenshipRule": "Must be a natural-born Philippine citizen.",
+    "citizenshipBasis": "1987 Constitution, Article VII, Section 3",
+    "seats": 1
+  },
+  {
+    "code": "cabinet_secretary",
+    "title": "Cabinet member",
+    "plural": "Cabinet members",
+    "branch": "executive",
+    "isElective": false,
+    "citizenshipRule": "Must swear allegiance to the Republic before taking office. Someone who regained citizenship under Republic Act No. 9225 must also give up their oath to the other country.",
+    "citizenshipBasis": "Republic Act No. 9225, Section 5(3)",
+    "seats": null
+  },
+  {
+    "code": "senator",
+    "title": "Senator",
+    "plural": "Senators",
+    "branch": "legislative",
+    "isElective": true,
+    "citizenshipRule": "Must be a natural-born Philippine citizen.",
+    "citizenshipBasis": "1987 Constitution, Article VI, Section 3",
+    "seats": 24
+  },
+  {
+    "code": "district_representative",
+    "title": "District representative",
+    "plural": "District representatives",
+    "branch": "legislative",
+    "isElective": true,
+    "citizenshipRule": "Must be a natural-born Philippine citizen.",
+    "citizenshipBasis": "1987 Constitution, Article VI, Section 6",
+    "seats": null
+  },
+  {
+    "code": "party_list_representative",
+    "title": "Party-list representative",
+    "plural": "Party-list representatives",
+    "branch": "legislative",
+    "isElective": true,
+    "citizenshipRule": "Must be a natural-born Philippine citizen.",
+    "citizenshipBasis": "1987 Constitution, Article VI, Section 6",
+    "seats": null
+  },
+  {
+    "code": "supreme_court_justice",
+    "title": "Supreme Court justice",
+    "plural": "Supreme Court justices",
+    "branch": "judicial",
+    "isElective": false,
+    "citizenshipRule": "Must be a natural-born Philippine citizen.",
+    "citizenshipBasis": "1987 Constitution, Article VIII, Section 7(1)",
+    "seats": 15
+  },
+  {
+    "code": "ombudsman",
+    "title": "Ombudsman",
+    "plural": "Ombudsmen",
+    "branch": "executive",
+    "isElective": false,
+    "citizenshipRule": "Must be a natural-born Philippine citizen.",
+    "citizenshipBasis": "1987 Constitution, Article XI, Section 8",
+    "seats": 1
+  },
+  {
+    "code": "governor",
+    "title": "Governor",
+    "plural": "Governors",
+    "branch": "local",
+    "isElective": true,
+    "citizenshipRule": "Must be a Philippine citizen. The law bars people with “dual citizenship”. The Supreme Court reads that as dual allegiance, so being a dual citizen by birth is not a bar on its own. Someone who regained Philippine citizenship under Republic Act No. 9225 must first swear off any foreign citizenship.",
+    "citizenshipBasis": "Local Government Code, Sections 39 and 40(d); Mercado v. Manzano, G.R. No. 135083; Republic Act No. 9225, Section 5(2)",
+    "seats": 82
+  },
+  {
+    "code": "vice_governor",
+    "title": "Vice governor",
+    "plural": "Vice governors",
+    "branch": "local",
+    "isElective": true,
+    "citizenshipRule": "Must be a Philippine citizen. The law bars people with “dual citizenship”. The Supreme Court reads that as dual allegiance, so being a dual citizen by birth is not a bar on its own. Someone who regained Philippine citizenship under Republic Act No. 9225 must first swear off any foreign citizenship.",
+    "citizenshipBasis": "Local Government Code, Sections 39 and 40(d); Mercado v. Manzano, G.R. No. 135083; Republic Act No. 9225, Section 5(2)",
+    "seats": 82
+  },
+  {
+    "code": "board_member",
+    "title": "Provincial board member",
+    "plural": "Provincial board members",
+    "branch": "local",
+    "isElective": true,
+    "citizenshipRule": "Must be a Philippine citizen. The law bars people with “dual citizenship”. The Supreme Court reads that as dual allegiance, so being a dual citizen by birth is not a bar on its own. Someone who regained Philippine citizenship under Republic Act No. 9225 must first swear off any foreign citizenship.",
+    "citizenshipBasis": "Local Government Code, Sections 39 and 40(d); Mercado v. Manzano, G.R. No. 135083; Republic Act No. 9225, Section 5(2)",
+    "seats": null
+  },
+  {
+    "code": "mayor",
+    "title": "Mayor",
+    "plural": "Mayors",
+    "branch": "local",
+    "isElective": true,
+    "citizenshipRule": "Must be a Philippine citizen. The law bars people with “dual citizenship”. The Supreme Court reads that as dual allegiance, so being a dual citizen by birth is not a bar on its own. Someone who regained Philippine citizenship under Republic Act No. 9225 must first swear off any foreign citizenship.",
+    "citizenshipBasis": "Local Government Code, Sections 39 and 40(d); Mercado v. Manzano, G.R. No. 135083; Republic Act No. 9225, Section 5(2)",
+    "seats": 1642
+  },
+  {
+    "code": "vice_mayor",
+    "title": "Vice mayor",
+    "plural": "Vice mayors",
+    "branch": "local",
+    "isElective": true,
+    "citizenshipRule": "Must be a Philippine citizen. The law bars people with “dual citizenship”. The Supreme Court reads that as dual allegiance, so being a dual citizen by birth is not a bar on its own. Someone who regained Philippine citizenship under Republic Act No. 9225 must first swear off any foreign citizenship.",
+    "citizenshipBasis": "Local Government Code, Sections 39 and 40(d); Mercado v. Manzano, G.R. No. 135083; Republic Act No. 9225, Section 5(2)",
+    "seats": 1642
+  },
+  {
+    "code": "councilor",
+    "title": "Councilor",
+    "plural": "Councilors",
+    "branch": "local",
+    "isElective": true,
+    "citizenshipRule": "Must be a Philippine citizen. The law bars people with “dual citizenship”. The Supreme Court reads that as dual allegiance, so being a dual citizen by birth is not a bar on its own. Someone who regained Philippine citizenship under Republic Act No. 9225 must first swear off any foreign citizenship.",
+    "citizenshipBasis": "Local Government Code, Sections 39 and 40(d); Mercado v. Manzano, G.R. No. 135083; Republic Act No. 9225, Section 5(2)",
+    "seats": null
+  },
+  {
+    "code": "barangay_chair",
+    "title": "Barangay chairperson",
+    "plural": "Barangay chairpersons",
+    "branch": "local",
+    "isElective": true,
+    "citizenshipRule": "Must be a Philippine citizen. The law bars people with “dual citizenship”. The Supreme Court reads that as dual allegiance, so being a dual citizen by birth is not a bar on its own. Someone who regained Philippine citizenship under Republic Act No. 9225 must first swear off any foreign citizenship.",
+    "citizenshipBasis": "Local Government Code, Sections 39 and 40(d); Mercado v. Manzano, G.R. No. 135083; Republic Act No. 9225, Section 5(2)",
+    "seats": 42010
+  }
+]

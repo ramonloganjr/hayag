@@ -1,0 +1,272 @@
+[
+  {
+    "slug": "lawphil",
+    "name": "The Lawphil Project",
+    "organization": "Arellano Law Foundation",
+    "kind": "law_library",
+    "url": "https://lawphil.net/",
+    "holds": "Full text of Supreme Court decisions, the Constitution and national laws",
+    "limitations": "Lawphil copies decisions and laws for free public use. It is not the official reporter, so check the official text before relying on it in court.",
+    "license": "Decisions and laws are not covered by copyright (Republic Act No. 8293, Section 176)"
+  },
+  {
+    "slug": "elibrary",
+    "name": "Supreme Court E-Library",
+    "organization": "Supreme Court of the Philippines",
+    "kind": "court",
+    "url": "https://elibrary.judiciary.gov.ph/",
+    "holds": "Official text of Supreme Court decisions, laws and rules",
+    "accessNote": "Documents refused: the front page opens, but decision pages answer automated readers with “Web Page Blocked”.",
+    "limitations": "We read decisions from Lawphil and link to the official docket number instead."
+  },
+  {
+    "slug": "supreme-court",
+    "name": "Supreme Court of the Philippines",
+    "organization": "Supreme Court of the Philippines",
+    "kind": "court",
+    "url": "https://sc.judiciary.gov.ph/",
+    "holds": "Recent decisions, notices and press releases",
+    "accessNote": "Answers automated readers with status 403."
+  },
+  {
+    "slug": "sandiganbayan",
+    "name": "Sandiganbayan",
+    "organization": "Sandiganbayan",
+    "kind": "court",
+    "url": "https://sb.judiciary.gov.ph/",
+    "holds": "Decisions, resolutions and calendars of the anti-graft court",
+    "accessNote": "Answers automated readers with status 403.",
+    "limitations": "Our Sandiganbayan entries rely on news reports of its orders until staff upload the orders themselves."
+  },
+  {
+    "slug": "ombudsman",
+    "name": "Office of the Ombudsman",
+    "organization": "Office of the Ombudsman",
+    "kind": "agency",
+    "url": "https://www.ombudsman.gov.ph/",
+    "holds": "Case resolutions, press releases and requests for statements of assets, liabilities and net worth",
+    "limitations": "Copies of disclosures are released on request, one person at a time. There is no bulk download."
+  },
+  {
+    "slug": "doj",
+    "name": "Department of Justice",
+    "organization": "Department of Justice",
+    "kind": "agency",
+    "url": "https://www.doj.gov.ph/",
+    "holds": "Prosecution resolutions, opinions and issuances",
+    "accessNote": "Answers automated readers with status 403."
+  },
+  {
+    "slug": "comelec",
+    "name": "Commission on Elections",
+    "organization": "Commission on Elections",
+    "kind": "agency",
+    "url": "https://comelec.gov.ph/",
+    "holds": "Certificates of candidacy, election results and resolutions",
+    "accessNote": "Answers automated readers with status 403.",
+    "limitations": "We link to certificates of candidacy where a roster cites them, but cannot read them automatically."
+  },
+  {
+    "slug": "senate",
+    "name": "Senate of the Philippines",
+    "organization": "Senate of the Philippines",
+    "kind": "legislature",
+    "url": "https://web.senate.gov.ph/",
+    "holds": "Senators, bills, committee reports and journals",
+    "accessNote": "The current and older Senate sites answer automated readers with status 403."
+  },
+  {
+    "slug": "house",
+    "name": "House of Representatives",
+    "organization": "House of Representatives",
+    "kind": "legislature",
+    "url": "https://www.congress.gov.ph/",
+    "holds": "Members, bills and committee reports",
+    "accessNote": "Answers automated readers with status 403."
+  },
+  {
+    "slug": "official-gazette",
+    "name": "Official Gazette",
+    "organization": "Presidential Communications Office",
+    "kind": "agency",
+    "url": "https://www.officialgazette.gov.ph/",
+    "holds": "Laws, executive issuances and official records",
+    "accessNote": "Answers automated readers with status 403."
+  },
+  {
+    "slug": "coa",
+    "name": "Commission on Audit",
+    "organization": "Commission on Audit",
+    "kind": "agency",
+    "url": "https://www.coa.gov.ph/",
+    "holds": "Annual audit reports of national and local government",
+    "accessNote": "Answers automated readers with status 403.",
+    "limitations": "Audit reports have to be downloaded in a browser and uploaded by staff."
+  },
+  {
+    "slug": "dbm",
+    "name": "Department of Budget and Management",
+    "organization": "Department of Budget and Management",
+    "kind": "agency",
+    "url": "https://www.dbm.gov.ph/",
+    "holds": "National budget, releases and staffing"
+  },
+  {
+    "slug": "philgeps",
+    "name": "PhilGEPS",
+    "organization": "Procurement Service",
+    "kind": "agency",
+    "url": "https://www.philgeps.gov.ph/",
+    "holds": "Government procurement notices and awards",
+    "limitations": "The open data site lists notices and awards, but we found no bulk download. A volunteer copy exists and can be imported by staff."
+  },
+  {
+    "slug": "dpwh",
+    "name": "DPWH transparency portal",
+    "organization": "Department of Public Works and Highways",
+    "kind": "agency",
+    "url": "https://transparency.dpwh.gov.ph/",
+    "holds": "Infrastructure contracts, contractors and locations",
+    "accessNote": "Answers automated readers with status 403.",
+    "limitations": "We use the BetterGov.ph copy of this portal."
+  },
+  {
+    "slug": "sec",
+    "name": "Securities and Exchange Commission",
+    "organization": "Securities and Exchange Commission",
+    "kind": "agency",
+    "url": "https://www.sec.gov.ph/",
+    "holds": "Corporate registrations, general information sheets and beneficial ownership filings",
+    "accessNote": "Answers automated readers with status 403.",
+    "limitations": "Company filings are sold per document and are not open data. Beneficial ownership filings are not public."
+  },
+  {
+    "slug": "bir",
+    "name": "Bureau of Internal Revenue",
+    "organization": "Bureau of Internal Revenue",
+    "kind": "agency",
+    "url": "https://www.bir.gov.ph/",
+    "holds": "Tax issuances and top taxpayer lists",
+    "limitations": "Individual tax records are confidential by law and are not collected here."
+  },
+  {
+    "slug": "psa",
+    "name": "Philippine Statistics Authority",
+    "organization": "Philippine Statistics Authority",
+    "kind": "agency",
+    "url": "https://psa.gov.ph/",
+    "holds": "Geographic codes, population and statistics",
+    "accessNote": "Answers automated readers with status 403."
+  },
+  {
+    "slug": "dilg",
+    "name": "Department of the Interior and Local Government",
+    "organization": "Department of the Interior and Local Government",
+    "kind": "agency",
+    "url": "https://www.dilg.gov.ph/",
+    "holds": "Local government directories and issuances",
+    "limitations": "The site has no complete downloadable directory of local officials that we could find."
+  },
+  {
+    "slug": "icc",
+    "name": "International Criminal Court",
+    "organization": "International Criminal Court",
+    "kind": "international",
+    "url": "https://www.icc-cpi.int/",
+    "holds": "Case records and press releases of the Court",
+    "accessNote": "Shows automated readers a cookie and script check instead of the page."
+  },
+  {
+    "slug": "wikipedia",
+    "name": "Wikipedia",
+    "organization": "Wikimedia Foundation",
+    "kind": "open_data",
+    "url": "https://en.wikipedia.org/",
+    "holds": "Lists of sitting officials, with citations to official pages",
+    "limitations": "Volunteers edit these lists. Every name taken from them is marked as imported and not yet checked.",
+    "license": "CC BY-SA 4.0"
+  },
+  {
+    "slug": "wikidata",
+    "name": "Wikidata",
+    "organization": "Wikimedia Foundation",
+    "kind": "open_data",
+    "url": "https://www.wikidata.org/",
+    "holds": "Stable identifiers for people, used to avoid mixing up people with similar names",
+    "license": "CC0 1.0"
+  },
+  {
+    "slug": "bettergov",
+    "name": "BetterGov.ph open data",
+    "organization": "BetterGov.ph volunteers",
+    "kind": "open_data",
+    "url": "https://huggingface.co/bettergovph",
+    "holds": "Copies of government transparency portals as downloadable files",
+    "limitations": "Not an official government release.",
+    "license": "CC0 1.0"
+  },
+  {
+    "slug": "gma-news",
+    "name": "GMA News Online",
+    "organization": "GMA Network",
+    "kind": "news",
+    "url": "https://www.gmanetwork.com/news/",
+    "holds": "News reports"
+  },
+  {
+    "slug": "philstar",
+    "name": "Philstar.com",
+    "organization": "The Philippine Star",
+    "kind": "news",
+    "url": "https://www.philstar.com/",
+    "holds": "News reports"
+  },
+  {
+    "slug": "philstar-life",
+    "name": "PhilSTAR L!fe",
+    "organization": "The Philippine Star",
+    "kind": "news",
+    "url": "https://philstarlife.com/",
+    "holds": "News reports"
+  },
+  {
+    "slug": "rappler",
+    "name": "Rappler",
+    "organization": "Rappler",
+    "kind": "news",
+    "url": "https://www.rappler.com/",
+    "holds": "News reports"
+  },
+  {
+    "slug": "manila-times",
+    "name": "The Manila Times",
+    "organization": "The Manila Times",
+    "kind": "news",
+    "url": "https://www.manilatimes.net/",
+    "holds": "News reports"
+  },
+  {
+    "slug": "sunstar",
+    "name": "SunStar",
+    "organization": "SunStar Publishing",
+    "kind": "news",
+    "url": "https://www.sunstar.com.ph/",
+    "holds": "News reports"
+  },
+  {
+    "slug": "aljazeera",
+    "name": "Al Jazeera",
+    "organization": "Al Jazeera Media Network",
+    "kind": "news",
+    "url": "https://www.aljazeera.com/",
+    "holds": "News reports"
+  },
+  {
+    "slug": "pbs-news",
+    "name": "PBS News",
+    "organization": "PBS News, with Associated Press reports",
+    "kind": "news",
+    "url": "https://www.pbs.org/newshour/",
+    "holds": "News reports"
+  }
+]
