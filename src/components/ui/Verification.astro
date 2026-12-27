@@ -1,0 +1,24 @@
+---
+import { VERIFICATION, type RecordState, type Verification } from '../../domain/vocab.ts';
+import Icon, { type IconName } from './Icon.astro';
+
+interface Props {
+  value: Verification;
+  state?: RecordState;
+}
+const { value, state } = Astro.props;
+const LOOK: Record<Verification, [IconName, string]> = {
+  unverified_import: ['clock', 'text-ink-2'],
+  awaiting_review: ['lock', 'text-warn'],
+  human_verified: ['check', 'text-good'],
+  disputed: ['alert', 'text-warn'],
+  superseded: ['back', 'text-ink-3'],
+};
+const [icon, tone] = LOOK[value];
+const label = state === 'draft' ? 'Draft, not published' : state === 'pending_review' ? 'Not published, awaiting review' : VERIFICATION[value].label;
+---
+
+<span class:list={['chip', tone]} title={VERIFICATION[value].plain}>
+  <Icon name={icon} size={16} />
+  {label}
+</span>

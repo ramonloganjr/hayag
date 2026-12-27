@@ -1,0 +1,43 @@
+---
+interface Props {
+  name: string;
+  label: string;
+  value?: string | undefined;
+  any?: string | null;
+  options: readonly { value: string; label: string }[];
+  required?: boolean;
+  error?: string | undefined;
+  hint?: string;
+  id?: string;
+}
+const { name, label, value, any = 'Any', options, required, error, hint, id = `f-${name}` } = Astro.props;
+---
+
+<div class="field">
+  <label for={id}>{label}</label>
+  <select
+    class="input"
+    id={id}
+    name={name}
+    required={required}
+    aria-invalid={error ? 'true' : undefined}
+    aria-describedby={[hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined}
+  >
+    {any !== null && <option value="">{any}</option>}
+    {options.map((o) => (
+      <option value={o.value} selected={o.value === value}>
+        {o.label}
+      </option>
+    ))}
+  </select>
+  {hint && (
+    <p class="hint" id={`${id}-hint`}>
+      {hint}
+    </p>
+  )}
+  {error && (
+    <p class="field-error" id={`${id}-error`}>
+      {error}
+    </p>
+  )}
+</div>

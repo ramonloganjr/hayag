@@ -1,0 +1,44 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+interface Props extends Omit<HTMLAttributes<'input'>, 'name' | 'label'> {
+  name: string;
+  label: string;
+  hint?: string;
+  error?: string | undefined;
+  rows?: number;
+  optional?: boolean;
+}
+const { name, label, hint, error, rows, optional, value, id = `f-${name}`, class: cls, ...rest } = Astro.props;
+const described = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
+---
+
+<div class:list={['field', cls]}>
+  <label for={id}>
+    {label}
+    {optional && <span class="font-normal text-ink-3"> (optional)</span>}
+  </label>
+  {hint && (
+    <p class="hint" id={`${id}-hint`}>
+      {hint}
+    </p>
+  )}
+  {rows ? (
+    <textarea
+      class="input"
+      id={id}
+      name={name}
+      rows={rows}
+      aria-invalid={error ? 'true' : undefined}
+      aria-describedby={described}
+      maxlength={rest.maxlength}
+      required={rest.required}
+    >{value}</textarea>
+  ) : (
+    <input class="input" id={id} name={name} value={value} aria-invalid={error ? 'true' : undefined} aria-describedby={described} {...rest} />
+  )}
+  {error && (
+    <p class="field-error" id={`${id}-error`}>
+      {error}
+    </p>
+  )}
+</div>

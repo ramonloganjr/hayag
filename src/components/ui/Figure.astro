@@ -1,0 +1,74 @@
+---
+import Icon from './Icon.astro';
+
+/**
+ * The frame around every chart and map. A chart may not appear without saying
+ * what it measures, who is covered, where it came from and what is missing.
+ */
+interface Props {
+  id: string;
+  title: string;
+  /** One sentence: what the reader is looking at. */
+  measure: string;
+  population: string;
+  period: string;
+  source: { label: string; href: string };
+  method: string;
+  missing: string;
+  limits: string;
+  csv?: string;
+  level?: 2 | 3;
+}
+const { id, title, measure, population, period, source, method, missing, limits, csv, level = 3 } = Astro.props;
+const H = `h${level}` as 'h2' | 'h3';
+---
+
+<figure id={id} class="min-w-0" aria-labelledby={`${id}-title`} data-figure>
+  <H id={`${id}-title`} class="text-xl">
+    {title}
+  </H>
+  <p class="mt-1.5 max-w-[65ch] text-ink-2">{measure}</p>
+  <div class="mt-5">
+    <slot />
+  </div>
+  <figcaption class="mt-4 text-sm">
+    <p class="text-ink-2">
+      {period}. Source: <a href={source.href}>{source.label}</a>.
+    </p>
+    <div class="mt-2 grid gap-1">
+      <details class="group">
+        <summary class="inline-flex min-h-8 items-center gap-1.5 font-medium text-accent">
+          <Icon name="next" size={14} class="transition-transform group-open:rotate-90" />
+          How to read this chart
+        </summary>
+        <dl class="kv mt-2 mb-3 max-w-[70ch] border-l-2 border-line pl-4 text-sm">
+          <dt>Who is covered</dt>
+          <dd>{population}</dd>
+          <dt>Unit and method</dt>
+          <dd>{method}</dd>
+          <dt>Missing records</dt>
+          <dd>{missing}</dd>
+          <dt>Limits</dt>
+          <dd>{limits}</dd>
+        </dl>
+      </details>
+      <details class="group">
+        <summary class="inline-flex min-h-8 items-center gap-1.5 font-medium text-accent">
+          <Icon name="next" size={14} class="transition-transform group-open:rotate-90" />
+          Show the numbers as a table
+        </summary>
+        <div class="table-frame mt-2 max-h-[28rem] overflow-y-auto" tabindex="0" role="region" aria-label={`${title}, table`}>
+          <slot name="table" />
+        </div>
+        {csv && (
+          <p class="mt-2">
+            <a href={csv} download class="inline-flex items-center gap-1.5">
+              <Icon name="download" size={15} />
+              Download as CSV
+            </a>
+          </p>
+        )}
+      </details>
+    </div>
+  </figcaption>
+</figure>

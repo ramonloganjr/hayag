@@ -1,0 +1,28 @@
+---
+import { EVIDENCE, type Evidence } from '../../domain/vocab.ts';
+
+/**
+ * The ink mark: a voter’s fingertip dipped in indelible ink. More ink means a
+ * stronger source. A mark split down the middle means sources disagree.
+ */
+interface Props {
+  weight?: 0 | 1 | 2 | 3 | 4;
+  evidence?: Evidence;
+  size?: number;
+  class?: string;
+}
+const { evidence, size = 17, class: cls } = Astro.props;
+const weight = Astro.props.weight ?? (evidence ? EVIDENCE[evidence].weight : 2);
+const FILL: Record<number, string> = {
+  1: 'M1.5 6.4V6.25a4.5 4.5 0 0 1 9 0V6.4Z',
+  2: 'M1.5 9V6.25a4.5 4.5 0 0 1 9 0V9Z',
+  3: 'M1.5 11.75V6.25a4.5 4.5 0 0 1 9 0v5.5Z',
+  4: 'M1.5 6.25a4.5 4.5 0 0 1 9 0v5.5a4.5 4.5 0 0 1-9 0Z',
+  0: 'M6 1.75v14.5a4.5 4.5 0 0 1-4.5-4.5v-5.5A4.5 4.5 0 0 1 6 1.75Z',
+};
+---
+
+<svg class:list={['shrink-0 text-accent', cls]} width={(size * 12) / 18} height={size} viewBox="0 0 12 18" aria-hidden="true">
+  <path d={FILL[weight]} fill="currentColor"></path>
+  <rect x="1.5" y="1.75" width="9" height="14.5" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.5"></rect>
+</svg>

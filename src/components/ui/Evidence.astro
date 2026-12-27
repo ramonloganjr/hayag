@@ -1,0 +1,27 @@
+---
+import { EVIDENCE, type Evidence } from '../../domain/vocab.ts';
+import Mark from './Mark.astro';
+
+interface Props {
+  value: Evidence;
+  /** Adds the plain-language meaning under the label. */
+  explain?: boolean;
+}
+const { value, explain = false } = Astro.props;
+const e = EVIDENCE[value];
+---
+
+{explain ? (
+  <div class="grid grid-cols-[auto_1fr] gap-x-2.5">
+    <Mark weight={e.weight} size={20} class="mt-0.5" />
+    <div>
+      <p class="font-medium">{e.label}</p>
+      <p class="text-sm text-ink-2">{e.plain}</p>
+    </div>
+  </div>
+) : (
+  <span class="chip">
+    <Mark weight={e.weight} />
+    {e.label}
+  </span>
+)}

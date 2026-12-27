@@ -1,0 +1,31 @@
+---
+import { can, ROLE } from '../../domain/roles.ts';
+const { user, viewer } = Astro.locals;
+---
+
+{user && (
+  <section aria-label="Your account" class="no-print border-b border-line bg-wash text-sm">
+    <div class="shell flex flex-wrap items-center gap-x-5 gap-y-1 py-1.5">
+      <span class="text-ink-2">
+        {user.name}, {ROLE[user.role].toLowerCase()}
+      </span>
+      <a href="/workspace">Workspace</a>
+      {can(user.role, 'staff.view') && <a href="/admin">Admin</a>}
+      {can(user.role, 'staff.view') && (
+        <form method="post" action="/session/preview" class="contents">
+          <input type="hidden" name="on" value={viewer.preview ? '0' : '1'} />
+          <input type="hidden" name="next" value={Astro.url.pathname + Astro.url.search} />
+          <button class="text-accent underline underline-offset-2">{viewer.preview ? 'Stop showing unpublished records' : 'Show unpublished records'}</button>
+        </form>
+      )}
+      <form method="post" action="/session/end" class="ml-auto">
+        <button class="text-accent underline underline-offset-2">Sign out</button>
+      </form>
+    </div>
+    {viewer.preview && (
+      <p class="bg-warn-wash py-2 text-warn">
+        <span class="shell block font-medium">You are seeing unpublished records. The public cannot see them. Do not share screenshots of this view.</span>
+      </p>
+    )}
+  </section>
+)}

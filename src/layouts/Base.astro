@@ -1,0 +1,81 @@
+---
+import '../styles/global.css';
+import archivo from '../assets/fonts/archivo.woff2?url';
+import boot from '../scripts/theme-boot.js?raw';
+import { SITE } from '../config/site.ts';
+import Footer from '../components/layout/Footer.astro';
+import Header from '../components/layout/Header.astro';
+import StaffBar from '../components/layout/StaffBar.astro';
+import Notice from '../components/ui/Notice.astro';
+
+interface Props {
+  title: string;
+  description?: string;
+  /** Defaults to the current path without its query, so filtered views point to one address. */
+  canonical?: string;
+  noindex?: boolean;
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[];
+  type?: 'website' | 'article' | 'profile';
+  home?: boolean;
+}
+const { title, description = SITE.description, noindex = false, jsonLd, type = 'website', home = false } = Astro.props;
+const site = Astro.site ?? new URL('http://localhost:4321');
+const canonical = new URL(Astro.props.canonical ?? Astro.url.pathname, site).href.replace(/\/$/, '') || site.href;
+const full = home ? `${SITE.name}: ${SITE.tagline.charAt(0).toLowerCase()}${SITE.tagline.slice(1)}` : `${title} | ${SITE.name}`;
+const flash = Astro.locals.flash;
+const hidden = noindex || Astro.locals.viewer?.preview;
+const ld = jsonLd ? JSON.stringify({ '@context': 'https://schema.org', '@graph': Array.isArray(jsonLd) ? jsonLd : [jsonLd] }).replace(/</g, '\\u003c') : null;
+---
+
+<!doctype html>
+<html lang="en-PH">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script is:inline set:html={boot} />
+    <title>{full}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {hidden && <meta name="robots" content="noindex, nofollow" />}
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151419" media="(prefers-color-scheme: dark)" />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:type" content={type} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content={SITE.locale} />
+    <meta property="og:image" content={new URL('/og.png', site).href} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={`${SITE.name}. ${SITE.tagline}.`} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href={archivo} as="font" type="font/woff2" crossorigin />
+    <slot name="head" />
+    {ld && <script is:inline type="application/ld+json" set:html={ld} />}
+  </head>
+  <body>
+    <a href="#main" class="skip-link">
+      Skip to main content
+    </a>
+    <StaffBar />
+    <Header />
+    <main id="main" tabindex="-1" class="pb-20 outline-none md:pb-28">
+      {flash && (
+        <div class="shell pt-5">
+          <Notice tone={flash.kind === 'ok' ? 'ok' : 'bad'} role={flash.kind === 'ok' ? 'status' : 'alert'}>
+            {flash.message}
+          </Notice>
+        </div>
+      )}
+      <slot />
+    </main>
+    <Footer />
+    <script>
+      import '../scripts/shell.ts';
+      import '../scripts/filters.ts';
+      import '../scripts/motion.ts';
+    </script>
+  </body>
+</html>

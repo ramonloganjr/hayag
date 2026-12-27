@@ -1,0 +1,70 @@
+---
+import Crumbs from '../components/ui/Crumbs.astro';
+import { can, type Permission } from '../domain/roles.ts';
+import { attention } from '../server/admin.ts';
+import { requireUser } from '../server/http.ts';
+import Base from './Base.astro';
+
+/** The staff area: the same few links down the side, with what is waiting beside each one. */
+interface Props {
+  title: string;
+  lead?: string;
+  crumbs?: { label: string; href?: string }[];
+  wide?: boolean;
+}
+const { title, lead, crumbs = [] } = Astro.props;
+const user = requireUser(Astro.locals, 'staff.view');
+const a = await attention();
+const LINKS: { href: string; label: string; n?: number; needs?: Permission }[] = [
+  { href: '/admin', label: 'Needs attention' },
+  { href: '/admin/review', label: 'Review', n: a.reviewTotal },
+  { href: '/admin/requests', label: 'Public requests', n: a.requests, needs: 'submissions.handle' },
+  { href: '/admin/records', label: 'Records' },
+  { href: '/admin/documents', label: 'Documents' },
+  { href: '/admin/datasets', label: 'Datasets', needs: 'datasets.import' },
+  { href: '/admin/matches', label: 'Same person?', n: a.matches, needs: 'records.edit' },
+  { href: '/admin/changes', label: 'Source changes', n: a.changes },
+  { href: '/admin/sources', label: 'Sources', needs: 'sources.manage' },
+  { href: '/admin/jobs', label: 'Background work', n: a.failedJobs, needs: 'jobs.run' },
+  { href: '/admin/users', label: 'Accounts', needs: 'users.manage' },
+  { href: '/admin/audit', label: 'Audit log', needs: 'audit.view' },
+];
+const path = Astro.url.pathname;
+const links = LINKS.filter((l) => !l.needs || can(user.role, l.needs));
+const isOn = (href: string) => path === href || (href !== '/admin' && path.startsWith(`${href}/`));
+---
+
+<Base title={title} noindex>
+  <div class="shell grid gap-x-12 gap-y-6 pt-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:pt-10">
+    <nav
+      aria-label="Staff"
+      class="no-print -mx-1 overflow-x-auto border-b border-line lg:sticky lg:top-24 lg:mx-0 lg:self-start lg:overflow-visible lg:border-b-0"
+    >
+      <ul class="flex px-1 lg:grid lg:px-0">
+        {links.map((l) => (
+          <li>
+            <a
+              href={l.href}
+              aria-current={isOn(l.href) ? 'page' : undefined}
+              class="flex min-h-11 items-center justify-between gap-3 border-b-2 border-transparent px-3 text-[0.9375rem] font-medium whitespace-nowrap text-ink-2 no-underline hover:text-ink aria-[current]:border-accent aria-[current]:text-accent lg:min-h-9 lg:border-b-0 lg:border-l-2 lg:border-line lg:py-1.5 lg:aria-[current]:bg-accent-wash"
+            >
+              {l.label}
+              {l.n ? <span class="text-sm tabular-nums">{l.n}</span> : null}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+    <div class="min-w-0">
+      {crumbs.length > 0 && <Crumbs items={[{ label: 'Admin', href: '/admin' }, ...crumbs]} />}
+      <div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        <h1 class="text-2xl!">{title}</h1>
+        <slot name="aside" />
+      </div>
+      {lead && <p class="mt-2 max-w-[65ch] text-ink-2">{lead}</p>}
+      <div class="mt-7">
+        <slot />
+      </div>
+    </div>
+  </div>
+</Base>

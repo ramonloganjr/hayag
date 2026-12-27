@@ -1,0 +1,61 @@
+---
+import { formatInt } from '../../lib/format.ts';
+import Icon from './Icon.astro';
+interface Props {
+  page: number;
+  pages: number;
+  per: number;
+  total: number;
+  noun: string;
+  param?: string;
+}
+const { page, pages, per, total, noun, param = 'page' } = Astro.props;
+const to = (n: number) => {
+  const q = new URLSearchParams(Astro.url.searchParams);
+  if (n === 1) q.delete(param);
+  else q.set(param, String(n));
+  const s = q.toString();
+  return `${Astro.url.pathname}${s ? `?${s}` : ''}`;
+};
+const near = [...new Set([1, page - 1, page, page + 1, pages])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+const first = (page - 1) * per + 1;
+---
+
+{total > 0 && (
+  <nav aria-label="Pages" class="mt-5 flex flex-wrap items-center justify-between gap-4 text-sm">
+    <p class="text-ink-2">
+      {formatInt(first)} to {formatInt(Math.min(page * per, total))} of {formatInt(total)} {noun}
+    </p>
+    {pages > 1 && (
+      <ul class="flex items-center gap-1" data-pages>
+        {page > 1 && (
+          <li>
+            <a class="btn btn-quiet btn-sm" href={to(page - 1)} rel="prev">
+              <Icon name="back" size={16} /> Previous
+            </a>
+          </li>
+        )}
+        {near.map((n, i) => (
+          <li class="hidden items-center sm:flex">
+            {i > 0 && n - near[i - 1]! > 1 && <span class="px-1 text-ink-3">…</span>}
+            <a
+              class:list={['btn btn-sm min-w-9 px-2', n === page ? 'btn-primary' : 'btn-quiet']}
+              href={to(n)}
+              aria-current={n === page ? 'page' : undefined}
+              aria-label={`Page ${n}`}
+            >
+              {formatInt(n)}
+            </a>
+          </li>
+        ))}
+        {page < pages && (
+          <li>
+            <a class="btn btn-quiet btn-sm" href={to(page + 1)} rel="next">
+              Next <Icon name="next" size={16} />
+            </a>
+          </li>
+        )}
+      </ul>
+    )}
+  </nav>
+)}

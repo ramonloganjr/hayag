@@ -1,0 +1,21 @@
+---
+import Crumbs from './Crumbs.astro';
+interface Props {
+  title: string;
+  lead?: string;
+  crumbs?: { label: string; href?: string }[];
+}
+const { title, lead, crumbs } = Astro.props;
+---
+
+<header class="shell pt-8 pb-8 md:pt-12 md:pb-10">
+  {crumbs && <Crumbs items={crumbs} />}
+  <div class="grid gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+    <div class="max-w-[54rem]">
+      <h1>{title}</h1>
+      {lead && <p class="mt-4 max-w-[62ch] text-lg text-ink-2">{lead}</p>}
+    </div>
+    <slot name="aside" />
+  </div>
+  <slot />
+</header>

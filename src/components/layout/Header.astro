@@ -1,0 +1,140 @@
+---
+import { SITE } from '../../config/site.ts';
+import Icon from '../ui/Icon.astro';
+import Mark from '../ui/Mark.astro';
+
+const NAV = [
+  { href: '/officials', label: 'Officials' },
+  { href: '/citizenship', label: 'Citizenship' },
+  { href: '/finances', label: 'Finances' },
+  { href: '/contracts', label: 'Contracts', also: ['/contractors'] },
+  { href: '/cases', label: 'Cases' },
+  { href: '/documents', label: 'Documents' },
+  { href: '/connections', label: 'Connections', also: ['/relationships'] },
+  { href: '/overview', label: 'Overview' },
+];
+const path = Astro.url.pathname;
+const isOn = (n: (typeof NAV)[number]) => [n.href, ...(n.also ?? [])].some((h) => path === h || path.startsWith(`${h}/`));
+---
+
+<header class="site-header sticky top-0 z-40 border-b border-line bg-paper">
+  <div class="shell flex h-16 items-center gap-4">
+    <a href="/" class="mr-2 flex items-center gap-2.5 text-ink no-underline" aria-label={`${SITE.name}, home`}>
+      <Mark weight={2} size={26} />
+      <span class="text-[1.375rem] leading-none font-bold tracking-[-0.03em] [font-stretch:106%]">{SITE.name}</span>
+    </a>
+    <nav aria-label="Main" class="hidden min-[70rem]:block">
+      <ul class="flex items-center">
+        {NAV.map((n) => (
+          <li>
+            <a
+              href={n.href}
+              aria-current={isOn(n) ? 'page' : undefined}
+              class="relative flex h-16 items-center px-2.5 text-[0.9375rem] font-medium text-ink-2 no-underline hover:text-ink aria-[current]:text-accent aria-[current]:after:absolute aria-[current]:after:inset-x-2.5 aria-[current]:after:bottom-0 aria-[current]:after:h-0.5 aria-[current]:after:bg-accent"
+            >
+              {n.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+    <div class="ml-auto flex items-center gap-1">
+      <a href="/search" class="btn btn-quiet px-2.5 text-ink" data-search-open aria-keyshortcuts="/">
+        <Icon name="search" size={20} />
+        <span class="max-sm:sr-only">Search</span>
+      </a>
+      <fieldset class="hidden items-center rounded-md border border-line p-0.5 sm:flex" data-theme-picker>
+        <legend class="sr-only">Color theme</legend>
+        {(
+          [
+            ['system', 'Match my device', 'system'],
+            ['light', 'Light', 'sun'],
+            ['dark', 'Dark', 'moon'],
+          ] as const
+        ).map(([value, label, icon]) => (
+          <label
+            class="relative grid size-8 cursor-pointer place-items-center rounded-sm text-ink-3 hover:text-ink has-checked:bg-accent-wash has-checked:text-accent has-focus-visible:outline-2 has-focus-visible:outline-accent"
+            title={label}
+          >
+            <input type="radio" name="theme" value={value} class="absolute inset-0 cursor-pointer opacity-0" aria-label={label} />
+            <Icon name={icon} size={17} />
+          </label>
+        ))}
+      </fieldset>
+      <a href="/workspace" class="btn btn-quiet hidden px-2.5 text-ink min-[86rem]:inline-flex">
+        Workspace
+      </a>
+      <button type="button" class="btn btn-quiet px-2.5 text-ink min-[70rem]:hidden" data-menu-open aria-haspopup="dialog">
+        <Icon name="menu" size={22} />
+        <span class="sr-only">Menu</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<dialog data-menu aria-label="Menu" class="m-0 ml-auto h-dvh max-h-none w-[min(22rem,100vw)] max-w-none border-l border-line bg-paper p-0 backdrop:bg-black/40">
+  <div class="flex h-16 items-center justify-between border-b border-line px-4">
+    <span class="font-semibold">Menu</span>
+    <button type="button" class="btn btn-quiet px-2.5 text-ink" data-menu-close>
+      <Icon name="close" size={22} />
+      <span class="sr-only">Close menu</span>
+    </button>
+  </div>
+  <nav aria-label="Main, mobile" class="px-4 py-3">
+    <ul>
+      {[...NAV, { href: '/sources', label: 'Sources' }, { href: '/methodology', label: 'How we work' }, { href: '/workspace', label: 'Workspace' }].map((n) => (
+        <li>
+          <a
+            href={n.href}
+            aria-current={isOn(n) ? 'page' : undefined}
+            class="flex min-h-12 items-center border-b border-line text-lg font-medium text-ink no-underline aria-[current]:text-accent"
+          >
+            {n.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+    <label class="field mt-5">
+      <span class="field-label">Color theme</span>
+      <select class="input" data-theme-select>
+        <option value="system">Match my device</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+  </nav>
+</dialog>
+
+<dialog
+  data-search
+  aria-label="Search"
+  class="m-0 mx-auto mt-[12vh] w-[min(44rem,calc(100vw-2rem))] max-w-none rounded-md border border-line-strong bg-paper p-0 backdrop:bg-black/40"
+>
+  <form action="/search" method="get" role="search">
+    <div class="flex items-center gap-3 border-b border-line px-4">
+      <Icon name="search" size={20} class="text-ink-3" />
+      <label class="sr-only" for="quick-search">
+        Search officials, cases, documents and contracts
+      </label>
+      <input
+        id="quick-search"
+        name="q"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Name, case, company or words in a decision"
+        class="h-14 w-full bg-transparent text-lg outline-none placeholder:text-ink-3"
+        role="combobox"
+        aria-expanded="false"
+        aria-controls="quick-results"
+        aria-autocomplete="list"
+      />
+      <button type="button" class="btn btn-quiet px-2 text-ink" data-search-close>
+        <Icon name="close" size={20} />
+        <span class="sr-only">Close search</span>
+      </button>
+    </div>
+    <div id="quick-results" role="listbox" aria-label="Suggestions" class="max-h-[50vh] overflow-y-auto p-2" data-search-results></div>
+    <p class="sr-only" role="status" data-search-status></p>
+  </form>
+</dialog>

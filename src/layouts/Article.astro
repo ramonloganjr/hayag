@@ -1,0 +1,57 @@
+---
+import PageHead from '../components/ui/PageHead.astro';
+import { SITE } from '../config/site.ts';
+import { formatStamp } from '../lib/format.ts';
+import Base from './Base.astro';
+interface Props {
+  title: string;
+  description: string;
+  lead: string;
+  updated: Date;
+  section: string;
+  siblings?: { href: string; title: string }[];
+}
+const { title, description, lead, updated, section, siblings = [] } = Astro.props;
+---
+
+<Base
+  {title}
+  {description}
+  type="article"
+  jsonLd={{
+    '@type': 'Article',
+    headline: title,
+    description,
+    dateModified: updated.toISOString().slice(0, 10),
+    author: { '@type': 'Organization', name: SITE.name },
+    publisher: { '@type': 'Organization', name: SITE.name },
+  }}
+>
+  <PageHead {title} {lead} crumbs={[{ label: 'Home', href: '/' }, { label: section }, { label: title }]} />
+  <div class="shell grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_16rem]">
+    <article class="prose">
+      <slot />
+    </article>
+    <aside class="text-[0.9375rem]">
+      {siblings.length > 0 && (
+        <nav aria-label={section}>
+          <h2 class="text-base">{section}</h2>
+          <ul class="mt-2">
+            {siblings.map((s) => (
+              <li>
+                <a
+                  class="plain-link inline-block py-1 text-ink-2 hover:text-ink aria-[current]:font-semibold aria-[current]:text-ink"
+                  href={s.href}
+                  aria-current={s.href === Astro.url.pathname.replace(/\/$/, '') ? 'page' : undefined}
+                >
+                  {s.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      <p class="mt-6 text-sm text-ink-3">Updated {formatStamp(updated)}</p>
+    </aside>
+  </div>
+</Base>

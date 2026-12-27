@@ -1,0 +1,75 @@
+---
+import type { FieldDef, Raw } from '../../server/editor.ts';
+import Field from './Field.astro';
+import Select from './Select.astro';
+
+/** Draws the form fields listed for a kind of record. */
+interface Props {
+  fields: FieldDef[];
+  values: Raw;
+  errors: Record<string, string>;
+  /** Full names behind the short names in reference fields. */
+  names: Map<string, string>;
+}
+const { fields, values, errors, names } = Astro.props;
+const LIST = { person: 'list-person', case: 'list-case', entity: 'list-entity' } as const;
+---
+
+{fields.map((f) => {
+  const value = values[f.name];
+  const error = errors[f.name];
+  const named =
+    value && (f.kind === 'person' || f.kind === 'case' || f.kind === 'entity') ? names.get(f.kind === 'entity' ? value : `${f.kind}:${value}`) : undefined;
+  const hint = named ? { hint: `Now: ${named}` } : f.hint ? { hint: f.hint } : {};
+  if (f.kind === 'check')
+    return (
+      <div>
+        <label class="check">
+          <input type="checkbox" name={f.name} checked={value === 'on'} />
+          <span>{f.label}</span>
+        </label>
+        {error && <p class="field-error">{error}</p>}
+      </div>
+    );
+  if (f.kind === 'select')
+    return (
+      <Select
+        name={f.name}
+        label={f.label}
+        any={f.required ? 'Choose one' : 'Not stated'}
+        options={f.options ?? []}
+        value={value}
+        error={error}
+        required={f.required ?? false}
+        {...hint}
+      />
+    );
+  if (f.kind === 'area' || f.kind === 'list')
+    return (
+      <Field
+        name={f.name}
+        label={f.label}
+        rows={f.kind === 'list' ? 3 : (value?.length ?? 0) > 400 ? 9 : 5}
+        optional={!f.required}
+        maxlength={f.max}
+        value={value}
+        error={error}
+        {...hint}
+      />
+    );
+  if (f.kind === 'person' || f.kind === 'case' || f.kind === 'entity')
+    return <Field name={f.name} label={f.label} list={LIST[f.kind]} autocomplete="off" optional={!f.required} value={value} error={error} {...hint} />;
+  return (
+    <Field
+      name={f.name}
+      label={f.label}
+      type={f.kind === 'date' || f.kind === 'url' ? f.kind : 'text'}
+      inputmode={f.kind === 'money' ? 'decimal' : undefined}
+      optional={!f.required}
+      maxlength={f.max}
+      value={value}
+      error={error}
+      {...hint}
+    />
+  );
+})}

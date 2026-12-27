@@ -1,0 +1,62 @@
+---
+import type { CitationView } from '../../server/citations.ts';
+import { DOCUMENT_KIND } from '../../domain/vocab.ts';
+import { formatDate, formatStamp } from '../../lib/format.ts';
+import Icon from './Icon.astro';
+
+/** The sources behind a record: what each one is, where to read it, and the exact words relied on. */
+interface Props {
+  citations: CitationView[];
+  heading?: string | null;
+  compact?: boolean;
+}
+const { citations, heading = 'Sources', compact = false } = Astro.props;
+const SUPPORT = { supports: null, contradicts: 'Contradicts this record', context: 'Gives context' } as const;
+---
+
+<div>
+  {heading && <p class="font-semibold">{heading}</p>}
+  <ol class:list={['grid gap-5', heading && 'mt-3']}>
+    {citations.map((c) => (
+      <li class="min-w-0">
+        <p class="leading-snug">
+          <a href={`/documents/${c.document.slug}`}>{c.document.title}</a>
+        </p>
+        <p class="mt-0.5 text-sm text-ink-2">
+          {DOCUMENT_KIND[c.document.kind]}, {c.source.name}
+          {c.document.docketNo && !c.document.title.includes(c.document.docketNo) && `, ${c.document.docketNo}`}
+          {(c.document.documentDate ?? c.document.publishedOn) && `, ${formatDate(c.document.documentDate ?? c.document.publishedOn)}`}
+        </p>
+        {SUPPORT[c.support] && (
+          <p class:list={['chip mt-1', c.support === 'contradicts' ? 'text-warn' : 'text-ink-2']}>
+            <Icon name={c.support === 'contradicts' ? 'split' : 'info'} size={15} />
+            {SUPPORT[c.support]}
+          </p>
+        )}
+        {c.quote && !compact && (
+          <figure class="mt-2.5">
+            <blockquote class="quote">“{c.quote}”</blockquote>
+            <figcaption class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-3">
+              {c.locator && <span>{c.locator}</span>}
+              <span class={c.quoteFound === false ? 'text-bad' : ''}>
+                {c.quoteFound === true
+                  ? 'Matches the stored text word for word'
+                  : c.quoteFound === false
+                    ? 'Not found in the stored text'
+                    : 'Not machine-checked'}
+              </span>
+            </figcaption>
+          </figure>
+        )}
+        {c.locator && (!c.quote || compact) && <p class="mt-0.5 text-sm text-ink-3">See: {c.locator}</p>}
+        <p class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <a href={c.document.url} rel="noopener external" class="inline-flex items-center gap-1.5">
+            Read at {c.source.name}
+            <Icon name="external" size={14} />
+          </a>
+          <span class="text-ink-3">Retrieved {formatStamp(c.document.retrievedAt)}</span>
+        </p>
+      </li>
+    ))}
+  </ol>
+</div>

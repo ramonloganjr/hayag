@@ -1,0 +1,31 @@
+---
+/**
+ * The procedural ladder, drawn as one long fingertip taking ink. The ink stops
+ * at `reached`. On the home page a reader can point at a step to see the ink
+ * rise or fall to it.
+ */
+interface Props {
+  steps: readonly (readonly [string, string])[];
+  reached: number;
+  live?: boolean;
+}
+const { steps, reached, live = false } = Astro.props;
+---
+
+<ol class="relative" data-ladder={live ? '' : undefined} data-reached={reached}>
+  <li aria-hidden="true" class="absolute inset-y-1 left-0 w-5 overflow-hidden rounded-full border-2 border-accent">
+    <span class="absolute inset-x-0 top-0 block bg-accent" data-ladder-ink style={`height:${(reached / steps.length) * 100}%`}></span>
+  </li>
+  {steps.map(([name, plain], i) => (
+    <li
+      class="group grid min-h-[3.75rem] content-center border-b border-line py-2 pl-10 last:border-b-0"
+      data-rung={i + 1}
+      aria-current={!live && i + 1 === reached ? 'step' : undefined}
+    >
+      <p class="leading-snug">
+        <strong class={!live && i + 1 > reached ? 'font-medium text-ink-3' : 'font-semibold'}>{name}</strong>
+        <span class="block text-[0.9375rem] text-ink-2">{plain}</span>
+      </p>
+    </li>
+  ))}
+</ol>

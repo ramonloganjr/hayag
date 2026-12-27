@@ -1,0 +1,73 @@
+---
+import type { CaseEventKind, CaseStage, Evidence as E } from '../../domain/vocab.ts';
+import { CASE_EVENT_KIND, CASE_STAGE } from '../../domain/vocab.ts';
+import type { CitationView } from '../../server/citations.ts';
+import { formatDate } from '../../lib/format.ts';
+import Evidence from './Evidence.astro';
+import Icon from './Icon.astro';
+
+/** A dated list. The line fills as the reader scrolls. Without motion it is a plain ordered list. */
+interface Props {
+  events: {
+    id: string;
+    occurredOn: string;
+    precision: 'day' | 'month' | 'year';
+    kind: CaseEventKind;
+    stageAfter: CaseStage | null;
+    title: string;
+    detail: string | null;
+    evidence: E;
+  }[];
+  citations: CitationView[];
+}
+const { events, citations } = Astro.props;
+---
+
+<ol class="relative ml-1.5" data-timeline>
+  <li aria-hidden="true" class="absolute top-2 bottom-2 left-0 w-0.5 bg-line">
+    <span class="block h-full w-full origin-top bg-accent" data-timeline-fill></span>
+  </li>
+  {events.map((e) => {
+    const cites = citations.filter((c) => c.recordId === e.id);
+    return (
+      <li class="relative pb-9 pl-7 last:pb-0 md:pl-9" data-timeline-item>
+        <span aria-hidden="true" class="absolute top-[0.4375rem] left-[-0.3125rem] size-3 rounded-full border-2 border-accent bg-paper" data-timeline-dot />
+        <p class="text-sm font-medium text-ink-2">
+          <time datetime={e.occurredOn}>{formatDate(e.occurredOn, e.precision)}</time>
+          <span class="ml-3 text-ink-3">{CASE_EVENT_KIND[e.kind]}</span>
+        </p>
+        <h3 class="mt-1">{e.title}</h3>
+        {e.detail && <p class="mt-1.5 max-w-[62ch] text-ink-2">{e.detail}</p>}
+        {e.stageAfter && (
+          <p class="mt-2 text-sm">
+            Case moves to <strong>{CASE_STAGE[e.stageAfter].label.toLowerCase()}</strong>. <span class="text-ink-2">{CASE_STAGE[e.stageAfter].plain}</span>
+          </p>
+        )}
+        <div class="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm">
+          <Evidence value={e.evidence} />
+          {cites.map((c) => (
+            <span class="inline-flex flex-wrap items-center gap-x-2">
+              <a href={`/documents/${c.document.slug}`}>{c.source.name}</a>
+              {c.locator && <span class="text-ink-3">{c.locator}</span>}
+              <a href={c.document.url} rel="noopener external" aria-label={`Open the original at ${c.source.name}`}>
+                <Icon name="external" size={14} />
+              </a>
+            </span>
+          ))}
+        </div>
+        {cites.some((c) => c.quote) && (
+          <details class="group mt-2">
+            <summary class="inline-flex min-h-6 items-center gap-1 text-sm text-accent underline decoration-1 underline-offset-2">
+              Show the words relied on
+            </summary>
+            {cites
+              .filter((c) => c.quote)
+              .map((c) => (
+                <blockquote class="quote mt-2">“{c.quote}”</blockquote>
+              ))}
+          </details>
+        )}
+      </li>
+    );
+  })}
+</ol>

@@ -1,0 +1,48 @@
+---
+import type { RecordState, RecordType, Verification as V } from '../../domain/vocab.ts';
+import { can } from '../../domain/roles.ts';
+import { formatStamp, plural } from '../../lib/format.ts';
+import Icon from './Icon.astro';
+import Verification from './Verification.astro';
+
+/** Closing line of every record: how far it has been checked, and what a reader can do about it. */
+interface Props {
+  type: RecordType;
+  id: string;
+  label: string;
+  state: RecordState;
+  verification: V;
+  lastVerifiedAt: Date | null;
+  updatedAt: Date;
+  review?: { steps: number; reviewers: number; lastAt: Date } | undefined;
+}
+const { type, id, label, state, verification, lastVerifiedAt, updatedAt, review } = Astro.props;
+const user = Astro.locals.user;
+const report = `/corrections?type=${type}&id=${id}&from=${encodeURIComponent(Astro.url.pathname)}`;
+---
+
+<div class="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3 text-sm text-ink-2">
+  <Verification value={verification} state={state} />
+  <span>
+    {review
+      ? `${plural(review.steps, 'check')} by ${plural(review.reviewers, 'reviewer')}, last on ${formatStamp(review.lastAt)}`
+      : lastVerifiedAt
+        ? `Last checked ${formatStamp(lastVerifiedAt)}`
+        : `Last updated ${formatStamp(updatedAt)}`}
+  </span>
+  <a href={`/history/${type}/${id}`}>Change history</a>
+  <a href={report} class="inline-flex items-center gap-1.5">
+    <Icon name="flag" size={15} />
+    Report a problem
+  </a>
+  {can(user?.role, 'workspace.use') && (
+    <a
+      href={`/workspace/save?type=${type}&id=${id}&from=${encodeURIComponent(Astro.url.pathname)}`}
+      class="inline-flex items-center gap-1.5"
+      aria-label={`Save ${label} to a collection`}
+    >
+      <Icon name="save" size={15} />
+      Save
+    </a>
+  )}
+</div>

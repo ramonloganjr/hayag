@@ -1,0 +1,20 @@
+---
+import Icon, { type IconName } from './Icon.astro';
+interface Props {
+  tone?: 'info' | 'warn' | 'bad' | 'ok';
+  icon?: IconName;
+  title?: string;
+  class?: string;
+  role?: 'status' | 'alert' | 'note';
+}
+const { tone = 'info', title, class: cls, role = 'note' } = Astro.props;
+const icon = Astro.props.icon ?? ({ info: 'info', warn: 'alert', bad: 'alert', ok: 'check' } as const)[tone];
+---
+
+<div class:list={['notice', tone === 'warn' && 'notice-warn', tone === 'bad' && 'notice-bad', cls]} role={role}>
+  <Icon name={icon} class={tone === 'warn' ? 'text-warn' : tone === 'bad' ? 'text-bad' : tone === 'ok' ? 'text-good' : 'text-ink-2'} />
+  <div class="min-w-0">
+    {title && <p class="font-semibold">{title}</p>}
+    <slot />
+  </div>
+</div>

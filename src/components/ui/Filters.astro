@@ -1,0 +1,28 @@
+---
+/**
+ * A filter row. It is a plain GET form, so it works without scripts and every
+ * result has an address that can be shared. The script only makes it smoother.
+ */
+interface Props {
+  action?: string;
+  label: string;
+  clear?: boolean;
+}
+const { action = Astro.url.pathname, label, clear = Astro.url.search.length > 1 } = Astro.props;
+---
+
+<form method="get" action={action} role="search" aria-label={label} data-filters class="border-y border-line bg-wash">
+  <div class="shell grid items-end gap-x-4 gap-y-3 py-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr))]">
+    <slot />
+    <div class="flex items-center gap-2">
+      <button class="btn btn-primary" type="submit">
+        Show results
+      </button>
+      {clear && (
+        <a class="btn btn-quiet" href={action}>
+          Clear
+        </a>
+      )}
+    </div>
+  </div>
+</form>
