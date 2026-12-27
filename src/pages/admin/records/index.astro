@@ -1,0 +1,86 @@
+---
+import { z } from 'zod';
+import Empty from '../../../components/ui/Empty.astro';
+import Field from '../../../components/ui/Field.astro';
+import Pages from '../../../components/ui/Pages.astro';
+import Select from '../../../components/ui/Select.astro';
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../domain/roles.ts';
+import { RECORD_STATE, RECORD_STATE_KEYS, RECORD_TYPE, VERIFICATION } from '../../../domain/vocab.ts';
+import { formatStamp } from '../../../lib/format.ts';
+import { listRecords, typeSlug } from '../../../server/admin.ts';
+import { EDITABLE } from '../../../server/editor.ts';
+import { intParam, readQuery, requireUser, text } from '../../../server/http.ts';
+import { labelsFor, refKey } from '../../../server/queries/labels.ts';
+
+const user = requireUser(Astro.locals, 'staff.view');
+const q = readQuery(Astro.url, z.object({ type: z.enum(EDITABLE).optional(), state: z.enum(RECORD_STATE_KEYS).optional(), q: text, page: intParam }));
+const type = q.type ?? 'person';
+const found = await listRecords(type, q);
+const labels = await labelsFor(
+  found.rows.map((r) => ({ type, id: r.id })),
+  null,
+);
+const edit = can(user.role, 'records.edit');
+---
+
+<Admin
+  title="Records"
+  lead={edit ? 'Add or change a record. Nothing you save here goes public without review.' : 'Your role can read these records but not change them.'}
+>
+  {edit && (
+    <details slot="aside" class="relative">
+      <summary class="btn btn-primary">Add a record</summary>
+      <ul class="absolute right-0 z-20 mt-1 w-60 rounded-md border border-line-strong bg-paper py-1 max-sm:right-auto max-sm:left-0">
+        {EDITABLE.map((e) => (
+          <li>
+            <a class="block px-4 py-2 text-ink no-underline hover:bg-wash-2" href={`/admin/records/${typeSlug(e)}/new`}>
+              {RECORD_TYPE[e]}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )}
+  <form method="get" role="search" class="grid items-end gap-4 bg-wash p-5 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.4fr_auto]">
+    <Select name="type" label="Kind of record" any={null} options={EDITABLE.map((e) => ({ value: e, label: RECORD_TYPE[e] }))} value={type} />
+    <Select name="state" label="State" options={RECORD_STATE_KEYS.map((s) => ({ value: s, label: RECORD_STATE[s] }))} value={q.state} />
+    <Field name="q" label="Name or title" type="search" value={q.q} />
+    <button class="btn">Show results</button>
+  </form>
+  {found.rows.length === 0 ? (
+    <div class="mt-8">
+      <Empty title="No records match">
+        <p>Try fewer words or another state.</p>
+      </Empty>
+    </div>
+  ) : (
+    <Fragment>
+      <div class="table-frame mt-6" tabindex="0" role="region" aria-label="Records">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Record</th>
+              <th scope="col">State</th>
+              <th scope="col">Checked</th>
+              <th scope="col">Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {found.rows.map((r) => (
+              <tr>
+                <th scope="row">
+                  <a href={`/admin/records/${typeSlug(type)}/${r.id}`}>{labels.get(refKey({ type, id: r.id }))?.label ?? 'Untitled'}</a>
+                </th>
+                <td class="whitespace-nowrap">{RECORD_STATE[r.state]}</td>
+                <td>{VERIFICATION[r.verification].label}</td>
+                <td class="whitespace-nowrap">{formatStamp(r.updatedAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pages {...found} noun="records" />
+    </Fragment>
+  )}
+</Admin>

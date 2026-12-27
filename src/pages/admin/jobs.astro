@@ -1,0 +1,160 @@
+---
+import { z } from 'zod';
+import Icon from '../../components/ui/Icon.astro';
+import Notice from '../../components/ui/Notice.astro';
+import Admin from '../../layouts/Admin.astro';
+import { formatDateTime, plural } from '../../lib/format.ts';
+import { workerLate } from '../../server/admin.ts';
+import { actorOf } from '../../server/auth.ts';
+import { emptyForm, flash, handleForm, requireUser } from '../../server/http.ts';
+import { enqueue, isJobName, JOB_KINDS } from '../../server/ingest/jobs.ts';
+import { listSchedules, recentJobs, retryJob, setSchedule } from '../../server/manage.ts';
+
+const user = requireUser(Astro.locals, 'jobs.run');
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('run'), kind: z.string().refine(isJobName, 'Unknown job.') }),
+    z.object({ action: z.literal('retry'), id: z.uuid() }),
+    z.object({
+      action: z.literal('schedule'),
+      id: z.uuid(),
+      everyHours: z.coerce.number('Enter a number of hours.').int().min(1, 'At least 1 hour.').max(8760, 'At most 8,760 hours, which is a year.'),
+      isEnabled: z.string().optional(),
+    }),
+  ]);
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    if (d.action === 'run') {
+      if (isJobName(d.kind)) await enqueue(d.kind, {}, actorOf(user));
+      flash(Astro, 'Queued. It runs as soon as the worker is free.');
+    } else if (d.action === 'retry') {
+      await retryJob(d.id, user);
+      flash(Astro, 'Queued again.');
+    } else {
+      await setSchedule(d.id, { everyHours: d.everyHours, isEnabled: d.isEnabled === 'on' }, user);
+      flash(Astro, 'Schedule saved.');
+    }
+    return Astro.redirect('/admin/jobs', 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+
+const [schedules, jobs, late] = await Promise.all([listSchedules(), recentJobs(), workerLate()]);
+const STATE = { queued: 'Waiting', running: 'Running', succeeded: 'Done', failed: 'Failed' } as const;
+const name = (kind: string) => (isJobName(kind) ? JOB_KINDS[kind].label : kind);
+/** Results are small counts. Show them as words, not as code. */
+const say = (r: Record<string, unknown> | null) =>
+  Object.entries(r ?? {})
+    .filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length))
+    .map(
+      ([k, v]) =>
+        `${k.replace(/([A-Z])/g, ' $1').toLowerCase()}: ${
+          Array.isArray(v)
+            ? v.join(', ')
+            : typeof v === 'object'
+              ? Object.entries(v as object)
+                  .map(([a, b]) => `${a.replace(/([A-Z])/g, ' $1').toLowerCase()} ${b}`)
+                  .join(', ')
+              : v
+        }`,
+    )
+    .join('; ');
+---
+
+<Admin title="Background work" lead="Jobs that keep reference data current. None of them publishes a finding about a person.">
+  <div class="grid gap-14">
+    {state.message && (
+      <Notice tone="bad" role="alert">
+        <p>{Object.values(state.errors)[0] ?? state.message}</p>
+      </Notice>
+    )}
+    {late && (
+      <Notice tone="warn" title="Background work is not running">
+        <p>
+          Work is overdue. Start the worker with <code>npm run worker</code> on the server.
+        </p>
+      </Notice>
+    )}
+    <section aria-labelledby="schedules">
+      <h2 id="schedules" class="text-xl!">
+        Schedules
+      </h2>
+      <ul class="mt-4">
+        {schedules.map((s) => (
+          <li class="grid items-end gap-x-6 gap-y-3 border-t border-line py-4 xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <div>
+              <p class="font-semibold">{s.label}</p>
+              <p class="text-sm text-ink-2">
+                {s.lastRunAt ? `Last queued ${formatDateTime(s.lastRunAt)}. ` : 'Not run yet. '}
+                {s.isEnabled ? `Next ${formatDateTime(s.nextRunAt)}.` : 'Turned off.'}
+              </p>
+            </div>
+            <form method="post" class="flex flex-wrap items-end gap-4">
+              <input type="hidden" name="action" value="schedule" />
+              <input type="hidden" name="id" value={s.id} />
+              <div class="field">
+                <label for={`h-${s.id}`}>Every, in hours</label>
+                <input class="input w-28" id={`h-${s.id}`} name="everyHours" type="number" min="1" max="8760" value={s.everyHours} />
+              </div>
+              <label class="check min-h-11 items-center">
+                <input type="checkbox" name="isEnabled" checked={s.isEnabled} />
+                <span>On</span>
+              </label>
+              <button class="btn">
+                Save<span class="sr-only"> schedule: {s.label}</span>
+              </button>
+            </form>
+            <form method="post">
+              <input type="hidden" name="action" value="run" />
+              <input type="hidden" name="kind" value={s.kind} />
+              <button class="btn btn-quiet">
+                Run now<span class="sr-only">: {s.label}</span>
+              </button>
+            </form>
+          </li>
+        ))}
+      </ul>
+    </section>
+    <section aria-labelledby="recent">
+      <h2 id="recent" class="text-xl!">
+        Latest jobs
+      </h2>
+      {jobs.length === 0 ? (
+        <p class="mt-3 text-ink-2">No jobs have run yet.</p>
+      ) : (
+        <ul class="mt-4">
+          {jobs.map(({ job, by }) => (
+            <li class="grid gap-x-6 gap-y-2 border-t border-line py-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div class="min-w-0">
+                <p class="flex items-center gap-2 font-semibold">
+                  <Icon
+                    name={job.state === 'succeeded' ? 'check' : job.state === 'failed' ? 'alert' : 'clock'}
+                    class={job.state === 'succeeded' ? 'text-good' : job.state === 'failed' ? 'text-bad' : 'text-ink-3'}
+                  />
+                  {name(job.kind)}
+                </p>
+                <p class="text-sm text-ink-2">
+                  {STATE[job.state]}
+                  {job.finishedAt ? ` ${formatDateTime(job.finishedAt)}` : `, queued ${formatDateTime(job.createdAt)}`}
+                  {by ? ` by ${by}` : ' by schedule'}
+                  {job.attempts > 1 && `, after ${plural(job.attempts, 'try', 'tries')}`}
+                </p>
+                {job.lastError && <p class="mt-1 text-sm break-words text-bad">{job.lastError}</p>}
+                {job.state === 'succeeded' && say(job.result) && <p class="mt-1 text-sm break-words">{say(job.result)}</p>}
+              </div>
+              {job.state === 'failed' && (
+                <form method="post">
+                  <input type="hidden" name="action" value="retry" />
+                  <input type="hidden" name="id" value={job.id} />
+                  <button class="btn btn-sm">Run again</button>
+                </form>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  </div>
+</Admin>

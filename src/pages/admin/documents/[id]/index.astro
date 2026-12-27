@@ -1,0 +1,159 @@
+---
+import { z } from 'zod';
+import Notice from '../../../../components/ui/Notice.astro';
+import Admin from '../../../../layouts/Admin.astro';
+import { can } from '../../../../domain/roles.ts';
+import { DOCUMENT_KIND, RECORD_STATE, RIGHTS } from '../../../../domain/vocab.ts';
+import { formatBytes, formatInt, formatStamp, plural } from '../../../../lib/format.ts';
+import { actorOf } from '../../../../server/auth.ts';
+import { recheckQuotes } from '../../../../server/citations.ts';
+import { AppError } from '../../../../server/errors.ts';
+import { emptyForm, flash, handleForm, requireUser } from '../../../../server/http.ts';
+import { addVersion, retrieve } from '../../../../server/ingest/documents.ts';
+import { copiesOf } from '../../../../server/manage.ts';
+
+const user = requireUser(Astro.locals, 'staff.view');
+const id = Astro.params.id!;
+if (!z.uuid().safeParse(id).success) throw new AppError(404, 'That document does not exist.');
+const edit = can(user.role, 'records.edit');
+let state = emptyForm();
+
+if (Astro.request.method === 'POST') {
+  requireUser(Astro.locals, 'records.edit');
+  const Form = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('retrieve') }),
+    z.object({ action: z.literal('upload'), file: z.instanceof(File, { message: 'Choose a file.' }).refine((f) => f.size > 0, 'Choose a file.') }),
+  ]);
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    const got =
+      d.action === 'retrieve'
+        ? await retrieve(id, actorOf(user))
+        : await addVersion(
+            id,
+            {
+              bytes: new Uint8Array(await d.file.arrayBuffer()),
+              contentType: d.file.type || 'application/octet-stream',
+              from: `Uploaded by staff: ${d.file.name.slice(0, 160)}`,
+            },
+            actorOf(user),
+          );
+    const quotes = got.isNew ? await recheckQuotes([id]) : { broken: 0 };
+    flash(
+      Astro,
+      got.isNew
+        ? `Stored as version ${got.version}.${quotes.broken ? ` ${plural(quotes.broken, 'quote')} no longer matches. Check Source changes.` : ''}`
+        : `Nothing new. The file is the same as version ${got.version}.`,
+    );
+    return Astro.redirect(Astro.url.pathname, 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+
+const { doc, source, access, versions, cited } = await copiesOf(id);
+---
+
+<Admin title={doc.title} crumbs={[{ label: 'Documents', href: '/admin/documents' }, { label: 'This document' }]}>
+  <p slot="aside" class="flex flex-wrap gap-3">
+    <a class="btn" href={`/admin/records/document/${id}`}>
+      {edit ? 'Edit details' : 'See details'}
+    </a>
+    {(doc.state === 'published' || doc.state === 'disputed') && (
+      <a class="btn btn-quiet" href={`/documents/${doc.slug}`}>
+        See it on the site
+      </a>
+    )}
+  </p>
+  <div class="grid gap-12">
+    {state.message && (
+      <Notice tone="bad" role="alert">
+        <p>{state.message}</p>
+      </Notice>
+    )}
+    <dl class="kv text-base">
+      <dt>State</dt>
+      <dd>{RECORD_STATE[doc.state]}</dd>
+      <dt>Kind</dt>
+      <dd>{DOCUMENT_KIND[doc.kind]}</dd>
+      <dt>Read from</dt>
+      <dd>
+        <a href={doc.url} rel="noopener external" target="_blank">
+          {source}
+        </a>
+      </dd>
+      <dt>Copyright</dt>
+      <dd>{RIGHTS[doc.rights].label}</dd>
+      <dt>Cited by</dt>
+      <dd>{plural(cited, 'record')}</dd>
+    </dl>
+
+    <section aria-labelledby="copies">
+      <h2 id="copies" class="text-xl!">
+        Stored copies
+      </h2>
+      {versions.length === 0 && <p class="mt-3 text-ink-2">None yet. Without a copy, software cannot check quotes from this document.</p>}
+      <ol class="mt-4">
+        {versions.map((v) => (
+          <li class="border-t border-line py-4">
+            <p class="font-semibold">
+              Version {v.version}
+              {v.storageKey && (
+                <a class="ml-4 font-normal" href={`/admin/documents/${id}/file?v=${v.version}`} download>
+                  Download ({formatBytes(v.byteSize)})
+                </a>
+              )}
+            </p>
+            <p class="text-ink-2">
+              {formatStamp(v.retrievedAt)}. {v.retrievedFrom.startsWith('Uploaded') ? v.retrievedFrom : 'Read from the publisher'}.
+              {v.pageCount && ` ${plural(v.pageCount, 'page')}.`}
+            </p>
+            <p class="text-ink-2">
+              {v.characters
+                ? `${formatInt(v.characters)} characters of text, read with ${v.extractor}.`
+                : v.extractor === 'hash-only'
+                  ? 'Fingerprint only, because the publisher holds the copyright.'
+                  : 'No text could be read from this file.'}
+            </p>
+            <p class="text-xs break-all text-ink-3">SHA-256 {v.sha256}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
+
+    {edit && (
+      <section aria-labelledby="add" class="grid gap-6 bg-wash p-5">
+        <h2 id="add" class="text-xl!">
+          Add a copy
+        </h2>
+        {access === 'blocked' && <p class="text-ink-2">{source} refuses automated reading. Open the document in your browser, save it, and upload the file.</p>}
+        <form method="post">
+          <input type="hidden" name="action" value="retrieve" />
+          <button class="btn">Read it from the publisher now</button>
+        </form>
+        <form method="post" enctype="multipart/form-data" class="grid max-w-xl gap-4 border-t border-line pt-6">
+          <input type="hidden" name="action" value="upload" />
+          <div class="field">
+            <label for="file">File from your computer</label>
+            <p class="hint" id="file-hint">
+              PDF, web page, text, or a scan. Text in scans is read with OCR, which can take a minute. Remove home addresses and ID numbers first.
+            </p>
+            <input
+              class="input"
+              id="file"
+              name="file"
+              type="file"
+              required
+              aria-describedby="file-hint"
+              aria-invalid={state.errors['file'] ? 'true' : undefined}
+            />
+            {state.errors['file'] && <p class="field-error">{state.errors['file']}</p>}
+          </div>
+          <div>
+            <button class="btn btn-primary">Upload as a new version</button>
+          </div>
+        </form>
+      </section>
+    )}
+  </div>
+</Admin>

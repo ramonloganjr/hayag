@@ -1,0 +1,165 @@
+---
+import { z } from 'zod';
+import Empty from '../../components/ui/Empty.astro';
+import Notice from '../../components/ui/Notice.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Select from '../../components/ui/Select.astro';
+import Base from '../../layouts/Base.astro';
+import { RECORD_TYPE, RECORD_TYPE_KEYS, type RecordType } from '../../domain/vocab.ts';
+import { formatPeso, formatStamp } from '../../lib/format.ts';
+import { readQuery, requireUser } from '../../server/http.ts';
+import { labelFor } from '../../server/queries/labels.ts';
+import { diffSnapshots, fieldName, visibleHistory } from '../../server/records.ts';
+import { getCollection, itemsOf, listCollections } from '../../server/workspace.ts';
+
+/** Two versions of one record, or two records of the same kind, side by side. */
+const user = requireUser(Astro.locals, 'workspace.use');
+const { viewer } = Astro.locals;
+const refText = z.string().regex(/^[a-z_]+:[0-9a-f-]{36}(@\d+)?$/);
+const q = readQuery(Astro.url, z.object({ left: refText.optional(), right: refText.optional(), collection: z.uuid().optional() }));
+
+async function side(raw: string | undefined) {
+  if (!raw) return null;
+  const [, type = '', id = '', v] = /^([a-z_]+):([0-9a-f-]{36})(?:@(\d+))?$/.exec(raw) ?? [];
+  if (!(RECORD_TYPE_KEYS as readonly string[]).includes(type)) return null;
+  const ref = { type: type as RecordType, id };
+  const [label, versions] = await Promise.all([labelFor(ref, viewer), visibleHistory(ref.type, id, viewer.preview)]);
+  if (!label || !versions.length) return null;
+  // A saved version that was never public falls back to the nearest one that was.
+  const version = versions.find((x) => x.version === Number(v)) ?? (v ? versions.find((x) => x.version < Number(v)) : undefined) ?? versions[0]!;
+  return { ref, label, versions, version };
+}
+const [left, right] = await Promise.all([side(q.left), side(q.right)]);
+const mismatch = left && right && left.ref.type !== right.ref.type;
+
+const own = (await listCollections(user)).filter((c) => c.items > 0);
+const from = q.collection ?? own[0]?.id;
+const items = from ? (await itemsOf((await getCollection(from, user)).id, viewer)).items.filter((i) => i.type !== 'document' && i.type !== 'dataset') : [];
+const options = items.map((i) => ({ value: `${i.type}:${i.recordId}`, label: `${RECORD_TYPE[i.type]}: ${i.label}` }));
+const base = (s: typeof left) => (s ? `${s.ref.type}:${s.ref.id}` : undefined);
+for (const s of [left, right])
+  if (s && !options.some((o) => o.value === base(s))) options.push({ value: base(s)!, label: `${RECORD_TYPE[s.ref.type]}: ${s.label.label}` });
+
+const HIDE = /(^id$|Id$|^slug$|^search$|^created|^updated|^lastVerified|^checks$)/;
+const MONEY = new Set(['netWorth', 'totalAssets', 'totalLiabilities', 'amount']);
+const show = (k: string, v: unknown): string => {
+  if (v === null || v === undefined || v === '') return 'Not stated';
+  if (MONEY.has(k)) return formatPeso(String(v));
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (k === 'citations' && Array.isArray(v)) return `${v.length} cited`;
+  if (Array.isArray(v)) return v.length ? v.join('; ') : 'None';
+  return typeof v === 'object' ? JSON.stringify(v) : String(v);
+};
+const a = left?.version.snapshot ?? {};
+const b = right?.version.snapshot ?? {};
+const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !HIDE.test(k));
+const differs = new Set(left && right ? diffSnapshots(a, b).map((d) => d.field) : []);
+const gap = (k: string) => (MONEY.has(k) && a[k] != null && b[k] != null ? Number(b[k]) - Number(a[k]) : null);
+---
+
+<Base title="Compare records" noindex>
+  <PageHead
+    title="Compare records"
+    lead="Put two versions of a record, or two records of the same kind, side by side."
+    crumbs={[{ label: 'Workspace', href: '/workspace' }, { label: 'Compare' }]}
+  />
+  <div class="shell">
+    {options.length === 0 ? (
+      <Empty title="Nothing to compare yet">
+        <p>Save at least one record to a collection first.</p>
+      </Empty>
+    ) : (
+      <form method="get" class="grid items-end gap-4 bg-wash p-5 md:grid-cols-[1fr_1fr_auto]">
+        {q.collection && <input type="hidden" name="collection" value={q.collection} />}
+        <Select name="left" label="First record" any="Choose one" options={options} value={base(left)} />
+        <Select name="right" label="Second record" any="Choose one" options={options} value={base(right)} />
+        <button class="btn btn-primary">Compare</button>
+      </form>
+    )}
+    {(q.left && !left) || (q.right && !right) ? (
+      <Notice tone="warn" class="mt-6">
+        <p>One of these records is not public, so it cannot be shown.</p>
+      </Notice>
+    ) : null}
+    {mismatch && (
+      <Notice tone="warn" class="mt-6">
+        <p>These are different kinds of record. Only the fields they share can be compared.</p>
+      </Notice>
+    )}
+    {left && right && (
+      <Fragment>
+        {[left, right].some((s) => s.versions.length > 1) && (
+          <div class="mt-8 grid gap-4 md:grid-cols-2">
+            {[left, right].map((s, i) => (
+              <div>
+                <p class="text-sm font-semibold">Versions of {s.label.label}</p>
+                <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  {s.versions.map((v) => {
+                    const mine = `${base(s)}@${v.version}`;
+                    const other = i === 0 ? `${base(right)}@${right.version.version}` : `${base(left)}@${left.version.version}`;
+                    return (
+                      <li>
+                        {v.version === s.version.version ? (
+                          <strong aria-current="true">
+                            {v.version}, {formatStamp(v.createdAt)}
+                          </strong>
+                        ) : (
+                          <a href={`?left=${i === 0 ? mine : other}&right=${i === 0 ? other : mine}`}>
+                            {v.version}, {formatStamp(v.createdAt)}
+                          </a>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+        <p class="mt-8">{differs.size === 0 ? 'These are the same.' : 'Rows that differ are marked.'} A difference is not a sign of wrongdoing.</p>
+        <div class="table-frame mt-4" tabindex="0" role="region" aria-label="Comparison">
+          <table class="table min-w-[44rem] table-fixed">
+            <thead>
+              <tr>
+                <th scope="col" class="w-40">
+                  Field
+                </th>
+                <th scope="col" class="whitespace-normal!">
+                  {left.label.label}
+                  <span class="block font-normal text-ink-2">
+                    Version {left.version.version}, {formatStamp(left.version.createdAt)}
+                  </span>
+                </th>
+                <th scope="col" class="whitespace-normal!">
+                  {right.label.label}
+                  <span class="block font-normal text-ink-2">
+                    Version {right.version.version}, {formatStamp(right.version.createdAt)}
+                  </span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {fields.map((k) => (
+                <tr class={differs.has(k) ? 'bg-accent-wash' : ''}>
+                  <th scope="row" class="pl-2 align-top whitespace-normal!">
+                    {fieldName(k)}
+                    {differs.has(k) && <span class="block text-xs font-normal text-accent">Differs</span>}
+                  </th>
+                  <td class="align-top break-words">{show(k, a[k])}</td>
+                  <td class="align-top break-words">
+                    {show(k, b[k])}
+                    {gap(k) !== null && gap(k) !== 0 && (
+                      <span class="block text-sm text-ink-2">
+                        {gap(k)! > 0 ? 'Higher' : 'Lower'} by {formatPeso(Math.abs(gap(k)!))}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Fragment>
+    )}
+  </div>
+</Base>

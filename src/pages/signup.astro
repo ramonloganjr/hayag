@@ -1,0 +1,82 @@
+---
+import { z } from 'zod';
+import Field from '../components/ui/Field.astro';
+import Notice from '../components/ui/Notice.astro';
+import PageHead from '../components/ui/PageHead.astro';
+import Base from '../layouts/Base.astro';
+import { env } from '../lib/env.ts';
+import { createUser, pseudonym, SESSION_COOKIE, signIn } from '../server/auth.ts';
+import { AppError } from '../server/errors.ts';
+import { emptyForm, flash, handleForm } from '../server/http.ts';
+import { hit } from '../server/ratelimit.ts';
+
+if (!env().OPEN_SIGNUP) throw new AppError(404, 'Accounts are created by an administrator.');
+if (Astro.locals.user) return Astro.redirect('/workspace', 303);
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z.object({
+    name: z.string().trim().min(2, 'Enter your name.').max(120),
+    email: z.email('Enter an email address such as name@example.com.').max(200),
+    password: z.string().min(12, 'Use at least 12 characters.').max(200),
+    agree: z.literal('yes', 'You need to agree before we can store your account.'),
+  });
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    await hit(`signup:${pseudonym(Astro.locals.ip)}`, 5, 3600);
+    await createUser({ name: d.name, email: d.email, password: d.password, role: 'contributor' }, { id: null, label: 'Public sign-up', role: null });
+    const s = await signIn({ email: d.email, password: d.password, ip: Astro.locals.ip, userAgent: Astro.request.headers.get('user-agent') });
+    Astro.cookies.set(SESSION_COOKIE, s.token, { path: '/', httpOnly: true, sameSite: 'lax', secure: Astro.url.protocol === 'https:', expires: s.expiresAt });
+    flash(Astro, 'Your account is ready. Create a collection to begin.');
+    return Astro.redirect('/workspace', 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  delete state.values['password'];
+  Astro.response.status = 422;
+}
+---
+
+<Base title="Create a research account" noindex>
+  <PageHead
+    title="Create a research account"
+    lead="Save records, build timelines and write research notes. You do not need an account to read or to request a correction."
+  />
+  <div class="shell">
+    <form method="post" class="grid max-w-md gap-6" novalidate>
+      {state.message && (
+        <Notice tone="bad" role="alert">
+          <p>{state.message}</p>
+        </Notice>
+      )}
+      <Field name="name" label="Name" autocomplete="name" required value={state.values['name']} error={state.errors['name']} />
+      <Field name="email" label="Email" type="email" autocomplete="username" required value={state.values['email']} error={state.errors['email']} />
+      <Field
+        name="password"
+        label="Password"
+        type="password"
+        autocomplete="new-password"
+        hint="At least 12 characters. Several words are easier to remember than one short code."
+        required
+        error={state.errors['password']}
+      />
+      <div>
+        <label class="check">
+          <input type="checkbox" name="agree" value="yes" required aria-describedby={state.errors['agree'] ? 'agree-error' : undefined} />
+          <span>
+            Store my name and email so I can sign in, as the <a href="/policies/privacy">privacy notice</a> describes.
+          </span>
+        </label>
+        {state.errors['agree'] && (
+          <p class="field-error" id="agree-error">
+            {state.errors['agree']}
+          </p>
+        )}
+      </div>
+      <div>
+        <button class="btn btn-primary">Create account</button>
+      </div>
+    </form>
+    <p class="mt-8">
+      Already have one? <a href="/signin">Sign in</a>
+    </p>
+  </div>
+</Base>

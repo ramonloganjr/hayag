@@ -1,0 +1,111 @@
+---
+import { z } from 'zod';
+import Empty from '../../components/ui/Empty.astro';
+import Field from '../../components/ui/Field.astro';
+import Notice from '../../components/ui/Notice.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Base from '../../layouts/Base.astro';
+import { can } from '../../domain/roles.ts';
+import { formatStamp, plural } from '../../lib/format.ts';
+import { emptyForm, flash, handleForm, requireUser } from '../../server/http.ts';
+import { createCollection, listCollections } from '../../server/workspace.ts';
+
+const user = requireUser(Astro.locals, 'workspace.use');
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z.object({ title: z.string().trim().min(2, 'Give the collection a name.').max(160), question: z.string().trim().max(400).optional() });
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    const id = await createCollection(user, d);
+    flash(Astro, 'Collection created. Open any record and choose Save to add it.');
+    return Astro.redirect(`/workspace/${id}`, 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+const all = await listCollections(user);
+const mine = all.filter((c) => c.mine);
+const team = all.filter((c) => !c.mine);
+---
+
+<Base title="Your workspace" noindex>
+  <PageHead title="Your workspace" lead="Collect records, follow changes, build timelines and export your sources.">
+    <p slot="aside" class="flex flex-wrap gap-3">
+      <a class="btn" href="/workspace/compare">
+        Compare records
+      </a>
+      <a class="btn" href="/workspace/account">
+        Account
+      </a>
+    </p>
+  </PageHead>
+  <div class="shell grid gap-x-16 gap-y-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+    <div class="grid content-start gap-12">
+      <section aria-labelledby="mine">
+        <h2 id="mine">Your collections</h2>
+        <div class="mt-5">
+          {mine.length === 0 ? (
+            <Empty title="No collections yet">
+              <p>Name one for the question you want to answer. Then open a record and choose Save.</p>
+            </Empty>
+          ) : (
+            <ul class="border-t border-line">
+              {mine.map((c) => (
+                <li class="grid gap-x-8 gap-y-1 border-b border-line py-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-baseline">
+                  <div>
+                    <a href={`/workspace/${c.id}`} class="text-lg font-semibold">
+                      {c.title}
+                    </a>
+                    {c.question && <p class="max-w-[65ch] text-ink-2">{c.question}</p>}
+                  </div>
+                  <p class="text-sm text-ink-2">
+                    {plural(c.items, 'record')}, {c.visibility === 'team' ? 'shared with the team' : 'private'}, changed {formatStamp(c.updatedAt)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+      {can(user.role, 'staff.view') && team.length > 0 && (
+        <section aria-labelledby="team">
+          <h2 id="team">Shared by the team</h2>
+          <ul class="mt-5 border-t border-line">
+            {team.map((c) => (
+              <li class="grid gap-x-8 gap-y-1 border-b border-line py-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-baseline">
+                <a href={`/workspace/${c.id}`} class="text-lg font-semibold">
+                  {c.title}
+                </a>
+                <p class="text-sm text-ink-2">
+                  {c.owner}, {plural(c.items, 'record')}, changed {formatStamp(c.updatedAt)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+    <form method="post" class="grid content-start gap-5 self-start rounded-md bg-wash p-6" novalidate>
+      <h2 class="text-xl">Start a collection</h2>
+      {state.message && (
+        <Notice tone="bad" role="alert">
+          <p>{state.message}</p>
+        </Notice>
+      )}
+      <Field name="title" label="Name" required maxlength={160} value={state.values['title']} error={state.errors['title']} />
+      <Field
+        name="question"
+        label="Question you want to answer"
+        optional
+        rows={3}
+        maxlength={400}
+        value={state.values['question']}
+        error={state.errors['question']}
+      />
+      <div>
+        <button class="btn btn-primary">Create collection</button>
+      </div>
+      <p class="hint">Only you can see a new collection. Administrators cannot open it here.</p>
+    </form>
+  </div>
+</Base>

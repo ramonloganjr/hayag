@@ -1,0 +1,87 @@
+---
+import { z } from 'zod';
+import Field from '../../components/ui/Field.astro';
+import Notice from '../../components/ui/Notice.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Base from '../../layouts/Base.astro';
+import { RECORD_TYPE, RECORD_TYPE_KEYS } from '../../domain/vocab.ts';
+import { AppError } from '../../server/errors.ts';
+import { emptyForm, flash, handleForm, readQuery, requireUser, safeNext } from '../../server/http.ts';
+import { labelFor } from '../../server/queries/labels.ts';
+import { createCollection, listCollections, saveItem } from '../../server/workspace.ts';
+
+const user = requireUser(Astro.locals, 'workspace.use');
+const q = readQuery(Astro.url, z.object({ type: z.enum(RECORD_TYPE_KEYS).optional(), id: z.uuid().optional(), from: z.string().max(300).optional() }));
+if (!q.type || !q.id) throw new AppError(404, 'Open a record first, then choose Save.');
+const ref = { type: q.type, id: q.id };
+const label = await labelFor(ref, Astro.locals.viewer);
+if (!label) throw new AppError(404, 'That record is not public.');
+const mine = (await listCollections(user)).filter((c) => c.mine);
+
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z
+    .object({
+      collection: z.union([z.uuid(), z.literal('new')], 'Choose a collection.'),
+      title: z.string().trim().max(160).optional(),
+      note: z.string().trim().max(4000).optional(),
+    })
+    .refine((d) => d.collection !== 'new' || (d.title ?? '').length >= 2, { path: ['title'], message: 'Give the new collection a name.' });
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    const id = d.collection === 'new' ? await createCollection(user, { title: d.title! }) : d.collection;
+    const added = await saveItem(id, user, Astro.locals.viewer, ref, d.note ?? '');
+    flash(Astro, added ? 'Record saved to your collection.' : 'That record was already in the collection.');
+    return Astro.redirect(safeNext(q.from, `/workspace/${id}`), 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+const chosen = state.values['collection'] ?? mine[0]?.id ?? 'new';
+---
+
+<Base title="Save a record" noindex>
+  <PageHead title="Save a record" />
+  <div class="shell">
+    <form method="post" class="grid max-w-xl gap-6" novalidate>
+      {state.message && (
+        <Notice tone="bad" role="alert">
+          <p>{state.message}</p>
+        </Notice>
+      )}
+      <div class="border-l-4 border-accent pl-4">
+        <p class="text-sm text-ink-3">{RECORD_TYPE[ref.type]}</p>
+        <p class="font-semibold">{label.label}</p>
+      </div>
+      <fieldset class="grid gap-2">
+        <legend class="field-label mb-2">Where to save it</legend>
+        {mine.map((c) => (
+          <label class="check">
+            <input type="radio" name="collection" value={c.id} checked={chosen === c.id} />
+            <span>{c.title}</span>
+          </label>
+        ))}
+        <label class="check">
+          <input type="radio" name="collection" value="new" checked={chosen === 'new'} />
+          <span>A new collection</span>
+        </label>
+        {state.errors['collection'] && <p class="field-error">{state.errors['collection']}</p>}
+      </fieldset>
+      <Field
+        name="title"
+        label="Name of the new collection"
+        hint="Only needed when you choose a new collection."
+        maxlength={160}
+        value={state.values['title']}
+        error={state.errors['title']}
+      />
+      <Field name="note" label="Your note" optional rows={4} maxlength={4000} value={state.values['note']} error={state.errors['note']} />
+      <div class="flex gap-3">
+        <button class="btn btn-primary">Save record</button>
+        <a class="btn btn-quiet" href={safeNext(q.from, '/workspace')}>
+          Cancel
+        </a>
+      </div>
+    </form>
+  </div>
+</Base>

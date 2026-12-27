@@ -1,0 +1,45 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import { ACCESS_STATUS, SOURCE_KIND } from '../../../domain/vocab.ts';
+import { formatStamp } from '../../../lib/format.ts';
+import { requireUser } from '../../../server/http.ts';
+import { listSources } from '../../../server/manage.ts';
+
+requireUser(Astro.locals, 'sources.manage');
+const rows = await listSources();
+---
+
+<Admin title="Sources" lead="The publishers we read from. When one refuses automated reading, we say so and add its documents by hand.">
+  <a slot="aside" class="btn btn-primary" href="/admin/sources/new">
+    Add a source
+  </a>
+  <div class="table-frame" tabindex="0" role="region" aria-label="Sources">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Source</th>
+          <th scope="col">Kind</th>
+          <th scope="col">Access</th>
+          <th scope="col" class="num">
+            Documents
+          </th>
+          <th scope="col">Last checked</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ source: s, documents }) => (
+          <tr>
+            <th scope="row">
+              <a href={`/admin/sources/${s.id}`}>{s.name}</a>
+              {!s.isEnabled && <span class="block text-sm font-normal text-ink-2">Not checked automatically</span>}
+            </th>
+            <td>{SOURCE_KIND[s.kind]}</td>
+            <td>{ACCESS_STATUS[s.accessStatus].label}</td>
+            <td class="num">{documents}</td>
+            <td class="whitespace-nowrap">{s.lastCheckedAt ? formatStamp(s.lastCheckedAt) : 'Never'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</Admin>

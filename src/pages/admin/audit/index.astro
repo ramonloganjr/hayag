@@ -1,0 +1,89 @@
+---
+import { z } from 'zod';
+import Empty from '../../../components/ui/Empty.astro';
+import Field from '../../../components/ui/Field.astro';
+import Icon from '../../../components/ui/Icon.astro';
+import Pages from '../../../components/ui/Pages.astro';
+import Select from '../../../components/ui/Select.astro';
+import Admin from '../../../layouts/Admin.astro';
+import { formatDateTime } from '../../../lib/format.ts';
+import { actionName, auditActions, listAudit, typeSlug, verifyAudit } from '../../../server/admin.ts';
+import { isEditable } from '../../../server/editor.ts';
+import { intParam, readQuery, requireUser, text } from '../../../server/http.ts';
+
+requireUser(Astro.locals, 'audit.view');
+const q = readQuery(Astro.url, z.object({ q: text, action: text, page: intParam }));
+const [found, actions, broken] = await Promise.all([listAudit(q), auditActions(), verifyAudit()]);
+const target = (type: string | null, id: string | null) =>
+  !type || !id
+    ? null
+    : isEditable(type)
+      ? `/admin/records/${typeSlug(type)}/${id}`
+      : type === 'dataset'
+        ? `/admin/datasets/${id}`
+        : type === 'source'
+          ? `/admin/sources/${id}`
+          : null;
+const say = (d: Record<string, unknown>) =>
+  Object.entries(d)
+    .filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`)
+    .join(', ');
+const params = new URLSearchParams({ ...(q.q ? { q: q.q } : {}), ...(q.action ? { action: q.action } : {}) }).toString();
+---
+
+<Admin title="Audit log" lead="Who did what, and when. Entries cannot be changed or removed. Each one is sealed with the one before it, so tampering shows.">
+  <a slot="aside" class="btn" href={`/admin/audit/export${params ? `?${params}` : ''}`} download>
+    <Icon name="download" size={16} />
+    Export as CSV
+  </a>
+  <p class:list={['flex items-center gap-2.5 border-y border-line py-3', broken !== null && 'text-bad']}>
+    <Icon name={broken === null ? 'check' : 'alert'} class={broken === null ? 'text-good' : ''} />
+    {broken === null
+      ? 'The chain is complete. No entry was altered or removed.'
+      : `The chain breaks at entry ${broken}. Someone changed the database directly. Compare it with a backup.`}
+  </p>
+  <form method="get" role="search" class="mt-6 grid items-end gap-4 bg-wash p-5 sm:grid-cols-[1fr_1fr_auto]">
+    <Field name="q" label="Person, record or detail" type="search" value={q.q} />
+    <Select name="action" label="Action" options={actions.map((a) => ({ value: a, label: actionName(a) }))} value={q.action} />
+    <button class="btn">Show results</button>
+  </form>
+  {found.rows.length === 0 ? (
+    <div class="mt-8">
+      <Empty title="Nothing matches">
+        <p>Try fewer words.</p>
+      </Empty>
+    </div>
+  ) : (
+    <Fragment>
+      <div class="table-frame mt-6" tabindex="0" role="region" aria-label="Audit log">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">When</th>
+              <th scope="col">Who</th>
+              <th scope="col">What</th>
+              <th scope="col">Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            {found.rows.map((r) => {
+              const href = target(r.targetType, r.targetId);
+              return (
+                <tr>
+                  <td class="whitespace-nowrap">
+                    <time datetime={r.at.toISOString()}>{formatDateTime(r.at)}</time>
+                  </td>
+                  <td>{r.actorLabel}</td>
+                  <td>{href ? <a href={href}>{actionName(r.action)}</a> : actionName(r.action)}</td>
+                  <td class="max-w-md text-sm break-words text-ink-2">{say(r.detail)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <Pages {...found} noun="entries" />
+    </Fragment>
+  )}
+</Admin>

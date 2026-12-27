@@ -1,0 +1,92 @@
+---
+import { z } from 'zod';
+import Empty from '../../components/ui/Empty.astro';
+import Notice from '../../components/ui/Notice.astro';
+import Admin from '../../layouts/Admin.astro';
+import { RECORD_STATE } from '../../domain/vocab.ts';
+import { formatDate } from '../../lib/format.ts';
+import { mergePeople, rejectMatch } from '../../server/admin.ts';
+import { emptyForm, flash, handleForm, requireUser } from '../../server/http.ts';
+import { matchDetails } from '../../server/manage.ts';
+
+const user = requireUser(Astro.locals, 'records.edit');
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const r = await handleForm(Astro.request, z.object({ id: z.uuid(), do: z.enum(['left', 'right', 'different']) }), async (d) => {
+    if (d.do === 'different') await rejectMatch(d.id, user);
+    else await mergePeople(d.id, d.do, user);
+    flash(Astro, d.do === 'different' ? 'Kept as two people. We will not ask again.' : 'Merged. Both histories show it.');
+    return Astro.redirect('/admin/matches', 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+const pairs = await matchDetails();
+---
+
+<Admin
+  title="Same person?"
+  lead="Software found names that look alike. It never joins them by itself, because fathers, sons and namesakes often share a name. Check birth years, terms and Wikidata entries before you decide."
+>
+  {state.message && (
+    <Notice tone="bad" role="alert" class="mb-6">
+      <p>{state.message}</p>
+    </Notice>
+  )}
+  {pairs.length === 0 && (
+    <Empty title="No pairs to decide">
+      <p>New ones appear here when a roster brings in a similar name.</p>
+    </Empty>
+  )}
+  <ul>
+    {pairs.map(({ pair, sides }) => (
+      <li class="border-t border-line py-7">
+        <div class="grid gap-x-10 gap-y-6 md:grid-cols-2">
+          {sides.map((s) => (
+            <div>
+              <h2 class="text-lg!">{s.person ? <a href={`/admin/records/person/${s.id}`}>{s.person.fullName}</a> : s.label}</h2>
+              {s.person && (
+                <p class="text-sm text-ink-2">
+                  {RECORD_STATE[s.person.state]}.{' '}
+                  {s.person.wikidataId ? (
+                    <a href={`https://www.wikidata.org/wiki/${s.person.wikidataId}`} rel="noopener external" target="_blank">
+                      Wikidata {s.person.wikidataId}
+                    </a>
+                  ) : (
+                    'No Wikidata number'
+                  )}
+                </p>
+              )}
+              <ul class="mt-2 grid gap-1">
+                {s.terms.map((x) => (
+                  <li>
+                    {x.office}
+                    {x.place && `, ${x.place}`}
+                    {x.isCurrent
+                      ? ', in office now'
+                      : x.startedOn && `, ${formatDate(x.startedOn, 'year')}${x.endedOn ? ` to ${formatDate(x.endedOn, 'year')}` : ''}`}
+                  </li>
+                ))}
+                {s.terms.length === 0 && <li class="text-ink-2">No terms on record</li>}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <p class="mt-4 text-sm text-ink-2">Why we ask: {pair.reasons.join(' ')}</p>
+        <form method="post" class="mt-4 flex flex-wrap gap-2">
+          <input type="hidden" name="id" value={pair.id} />
+          <button class="btn btn-primary" name="do" value="different">
+            They are different people
+          </button>
+          {sides.every((s) => s.person) &&
+            sides.map((s) => (
+              <button class="btn" name="do" value={s.side} data-confirm={`Move every record to the entry for ${s.person?.fullName}?`}>
+                Same person, keep {s.person?.fullName}
+              </button>
+            ))}
+        </form>
+      </li>
+    ))}
+  </ul>
+</Admin>

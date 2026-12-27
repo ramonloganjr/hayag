@@ -1,0 +1,84 @@
+---
+import { z } from 'zod';
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../domain/roles.ts';
+import { RECORD_TYPE } from '../../domain/vocab.ts';
+import { formatStamp } from '../../lib/format.ts';
+import { acknowledgeChange, typeSlug } from '../../server/admin.ts';
+import { flash, handleForm, requireUser } from '../../server/http.ts';
+import { isEditable } from '../../server/editor.ts';
+import { openChanges } from '../../server/manage.ts';
+import { labelsFor, refKey } from '../../server/queries/labels.ts';
+
+const user = requireUser(Astro.locals, 'staff.view');
+const act = can(user.role, 'records.edit') || can(user.role, 'review.source_check');
+if (Astro.request.method === 'POST' && act) {
+  const r = await handleForm(Astro.request, z.object({ id: z.uuid() }), async (d) => {
+    await acknowledgeChange(d.id, user);
+    flash(Astro, 'Marked as read.');
+    return Astro.redirect('/admin/changes', 303);
+  });
+  if (r.response) return r.response;
+}
+const { changes, broken } = await openChanges();
+const labels = await labelsFor(
+  broken.map((b) => ({ type: b.recordType, id: b.recordId })),
+  null,
+);
+---
+
+<Admin title="Source changes" lead="We read laws and decisions again on a schedule. When the words at a source change, someone compares them here.">
+  <div class="grid gap-14">
+    <section aria-labelledby="quotes">
+      <h2 id="quotes" class="text-xl!">
+        Quotes no longer found
+      </h2>
+      {broken.length === 0 && <p class="mt-3 text-ink-2">Every quote we could check is still in its source, word for word.</p>}
+      <ul class="mt-4">
+        {broken.map((b) => {
+          const label = labels.get(refKey({ type: b.recordType, id: b.recordId }))?.label ?? 'A record';
+          return (
+            <li class="border-t border-line py-4">
+              <p class="font-semibold">
+                {isEditable(b.recordType) ? <a href={`/admin/records/${typeSlug(b.recordType)}/${b.recordId}`}>{label}</a> : label}
+                <span class="font-normal text-ink-2">, {RECORD_TYPE[b.recordType].toLowerCase()}</span>
+              </p>
+              <blockquote class="quote mt-2">“{b.quote}”</blockquote>
+              <p class="mt-1 text-sm">
+                Cited from <a href={`/admin/documents/${b.documentId}`}>{b.title}</a>
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+    <section aria-labelledby="changed">
+      <h2 id="changed" class="text-xl!">
+        Documents that changed
+      </h2>
+      {changes.length === 0 && <p class="mt-3 text-ink-2">No unread changes.</p>}
+      <ul class="mt-4">
+        {changes.map(({ change: c, title, documentId }) => (
+          <li class="grid gap-x-6 gap-y-2 border-t border-line py-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div>
+              <p class="font-semibold">
+                <a href={`/admin/documents/${documentId}`}>{title}</a>
+              </p>
+              <p>{c.summary}</p>
+              <p class="text-sm text-ink-2">
+                Found {formatStamp(c.detectedAt)}
+                {c.fromVersion && c.toVersion && `, version ${c.fromVersion} to ${c.toVersion}`}
+              </p>
+            </div>
+            {act && (
+              <form method="post">
+                <input type="hidden" name="id" value={c.id} />
+                <button class="btn btn-sm">Mark as read</button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  </div>
+</Admin>

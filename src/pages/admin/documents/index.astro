@@ -1,0 +1,74 @@
+---
+import { z } from 'zod';
+import Empty from '../../../components/ui/Empty.astro';
+import Field from '../../../components/ui/Field.astro';
+import Pages from '../../../components/ui/Pages.astro';
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../domain/roles.ts';
+import { DOCUMENT_KIND, RECORD_STATE, RIGHTS } from '../../../domain/vocab.ts';
+import { formatStamp } from '../../../lib/format.ts';
+import { intParam, readQuery, requireUser, text } from '../../../server/http.ts';
+import { listCopies } from '../../../server/manage.ts';
+
+const user = requireUser(Astro.locals, 'staff.view');
+const q = readQuery(Astro.url, z.object({ q: text, missing: z.literal('1').optional(), page: intParam }));
+const found = await listCopies({ q: q.q, missing: q.missing === '1', page: q.page });
+---
+
+<Admin title="Documents" lead="Every document we cite, and the copies we hold of it. Stored copies never change: a new reading becomes a new version.">
+  {can(user.role, 'records.edit') && (
+    <a slot="aside" class="btn btn-primary" href="/admin/records/document/new">
+      Register a document
+    </a>
+  )}
+  <form method="get" role="search" class="grid items-end gap-4 bg-wash p-5 sm:grid-cols-[1fr_auto_auto]">
+    <Field name="q" label="Title or docket number" type="search" value={q.q} />
+    <label class="check min-h-11 items-center">
+      <input type="checkbox" name="missing" value="1" checked={q.missing === '1'} />
+      <span>Without a stored copy</span>
+    </label>
+    <button class="btn">Show results</button>
+  </form>
+  {found.rows.length === 0 ? (
+    <div class="mt-8">
+      <Empty title="No documents match">
+        <p>Try fewer words, or register the document.</p>
+      </Empty>
+    </div>
+  ) : (
+    <Fragment>
+      <div class="table-frame mt-6" tabindex="0" role="region" aria-label="Documents">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Document</th>
+              <th scope="col">Read from</th>
+              <th scope="col">Copyright</th>
+              <th scope="col">State</th>
+              <th scope="col" class="num">
+                Copies
+              </th>
+              <th scope="col">Last read</th>
+            </tr>
+          </thead>
+          <tbody>
+            {found.rows.map((d) => (
+              <tr>
+                <th scope="row">
+                  <a href={`/admin/documents/${d.id}`}>{d.title}</a>
+                  <span class="block text-sm font-normal text-ink-2">{DOCUMENT_KIND[d.kind]}</span>
+                </th>
+                <td>{d.source}</td>
+                <td>{RIGHTS[d.rights].label}</td>
+                <td class="whitespace-nowrap">{RECORD_STATE[d.state]}</td>
+                <td class="num">{d.versions}</td>
+                <td class="whitespace-nowrap">{d.retrievedAt ? formatStamp(d.retrievedAt) : 'Never'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pages {...found} noun="documents" />
+    </Fragment>
+  )}
+</Admin>

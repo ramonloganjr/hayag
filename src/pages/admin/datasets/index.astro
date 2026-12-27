@@ -1,0 +1,45 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import { formatInt, formatStamp } from '../../../lib/format.ts';
+import { requireUser } from '../../../server/http.ts';
+import { listDatasets } from '../../../server/queries/datasets.ts';
+
+requireUser(Astro.locals, 'datasets.import');
+const rows = await listDatasets(true);
+const STATE = { received: 'Waiting to load', profiled: 'Loading', loaded: 'Loaded', failed: 'Did not load' } as const;
+---
+
+<Admin title="Datasets" lead="Import a file from a publisher. The original is stored unchanged, and each new file becomes a new version.">
+  <a slot="aside" class="btn btn-primary" href="/admin/datasets/new">
+    Add a dataset
+  </a>
+  <div class="table-frame" tabindex="0" role="region" aria-label="Datasets">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Dataset</th>
+          <th scope="col">Who sees it</th>
+          <th scope="col">Latest version</th>
+          <th scope="col" class="num">
+            Rows
+          </th>
+          <th scope="col">Received</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ dataset, source, latest, versions }) => (
+          <tr>
+            <th scope="row">
+              <a href={`/admin/datasets/${dataset.id}`}>{dataset.title}</a>
+              <span class="block text-sm font-normal text-ink-2">{source.name}</span>
+            </th>
+            <td>{dataset.isPublic ? 'Everyone' : 'Staff only'}</td>
+            <td>{latest ? `${latest.version} of ${versions}. ${STATE[latest.state]}` : 'No file yet'}</td>
+            <td class="num">{latest?.rowCount !== null && latest?.rowCount !== undefined ? formatInt(latest.rowCount) : 'Not known'}</td>
+            <td class="whitespace-nowrap">{latest ? formatStamp(latest.retrievedAt) : 'Never'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</Admin>

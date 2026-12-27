@@ -1,0 +1,51 @@
+---
+import { z } from 'zod';
+import Field from '../components/ui/Field.astro';
+import Notice from '../components/ui/Notice.astro';
+import PageHead from '../components/ui/PageHead.astro';
+import Base from '../layouts/Base.astro';
+import { can } from '../domain/roles.ts';
+import { env } from '../lib/env.ts';
+import { SESSION_COOKIE, signIn } from '../server/auth.ts';
+import { emptyForm, handleForm, safeNext } from '../server/http.ts';
+
+const next = safeNext(Astro.url.searchParams.get('next'), '');
+if (Astro.locals.user) return Astro.redirect(next || '/workspace', 303);
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z.object({ email: z.email('Enter your email address.'), password: z.string().min(1, 'Enter your password.').max(200) });
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    const s = await signIn({ ...d, ip: Astro.locals.ip, userAgent: Astro.request.headers.get('user-agent') });
+    Astro.cookies.set(SESSION_COOKIE, s.token, { path: '/', httpOnly: true, sameSite: 'lax', secure: Astro.url.protocol === 'https:', expires: s.expiresAt });
+    return Astro.redirect(next || (can(s.user.role, 'staff.view') ? '/admin' : '/workspace'), 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  delete state.values['password'];
+  Astro.response.status = 422;
+}
+---
+
+<Base title="Sign in" noindex>
+  <PageHead title="Sign in" lead="For researchers and staff. You can read everything public without an account." />
+  <div class="shell">
+    <form method="post" class="grid max-w-md gap-6" novalidate>
+      {state.message && (
+        <Notice tone="bad" role="alert">
+          <p>{state.message}</p>
+        </Notice>
+      )}
+      <Field name="email" label="Email" type="email" autocomplete="username" required value={state.values['email']} error={state.errors['email']} />
+      <Field name="password" label="Password" type="password" autocomplete="current-password" required error={state.errors['password']} />
+      <div>
+        <button class="btn btn-primary">Sign in</button>
+      </div>
+    </form>
+    {env().OPEN_SIGNUP && (
+      <p class="mt-8">
+        New here? <a href="/signup">Create a research account</a>
+      </p>
+    )}
+    <p class="mt-3 max-w-md text-ink-2">Forgot your password? Ask an administrator to set a new one. This site does not send email.</p>
+  </div>
+</Base>

@@ -1,0 +1,204 @@
+---
+import { z } from 'zod';
+import Field from '../../components/ui/Field.astro';
+import Notice from '../../components/ui/Notice.astro';
+import Select from '../../components/ui/Select.astro';
+import Admin from '../../layouts/Admin.astro';
+import { can, REVIEW_STEP, REVIEW_STEP_KEYS, ROLE, ROLE_KEYS } from '../../domain/roles.ts';
+import { formatStamp } from '../../lib/format.ts';
+import { listUsers, updateUser } from '../../server/admin.ts';
+import { actorOf, createUser } from '../../server/auth.ts';
+import { emptyForm, flash, handleForm, requireUser } from '../../server/http.ts';
+
+const user = requireUser(Astro.locals, 'users.manage');
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z.discriminatedUnion('action', [
+    z.object({
+      action: z.literal('create'),
+      name: z.string().trim().min(2, 'Enter a name.').max(120),
+      email: z.email('Enter an email address.').max(200),
+      role: z.enum(ROLE_KEYS, 'Choose a role.'),
+      password: z.string().max(200),
+    }),
+    z.object({ action: z.literal('role'), id: z.uuid(), role: z.enum(ROLE_KEYS, 'Choose a role.') }),
+    z.object({ action: z.literal('password'), id: z.uuid(), newPassword: z.string().max(200) }),
+    z.object({ action: z.literal('active'), id: z.uuid(), to: z.enum(['on', 'off']) }),
+  ]);
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    if (d.action === 'create') {
+      await createUser(d, actorOf(user));
+      flash(Astro, 'Account created. Give the person their password in a private way and ask them to change it.');
+    } else {
+      await updateUser(
+        d.id,
+        user,
+        d.action === 'role' ? { role: d.role } : d.action === 'password' ? { password: d.newPassword } : { isActive: d.to === 'on' },
+      );
+      flash(
+        Astro,
+        d.action === 'role'
+          ? 'Role changed. They have to sign in again.'
+          : d.action === 'password'
+            ? 'Password reset. They have to sign in again.'
+            : d.to === 'on'
+              ? 'Account turned on.'
+              : 'Account turned off and signed out everywhere.',
+      );
+    }
+    return Astro.redirect('/admin/users', 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+const rows = await listUsers();
+const roles = ROLE_KEYS.map((k) => ({ value: k, label: ROLE[k] }));
+const creating = state.values['action'] === 'create';
+---
+
+<Admin
+  title="Accounts"
+  lead="Give each person the least they need. A finding about a person takes three checks, so no single role except super administrator can publish one alone."
+>
+  <div class="grid gap-14">
+    {state.message && (
+      <Notice tone="bad" role="alert">
+        <p>{creating ? state.message : (Object.values(state.errors).find((x) => x !== 'Required.') ?? state.message)}</p>
+      </Notice>
+    )}
+    <section aria-labelledby="people">
+      <h2 id="people" class="text-xl!">
+        People
+      </h2>
+      <ul class="mt-4">
+        {rows.map((u) => (
+          <li class="grid gap-x-6 gap-y-3 border-t border-line py-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div class="min-w-0">
+              <p class="font-semibold">
+                {u.name}
+                {u.id === user.id && ' (you)'}
+                {!u.isActive && <span class="chip ml-3">Turned off</span>}
+              </p>
+              <p class="text-sm break-all text-ink-2">{u.email}</p>
+              <p class="text-sm text-ink-2">
+                {ROLE[u.role]}. {u.lastLoginAt ? `Last signed in ${formatStamp(u.lastLoginAt)}` : 'Has not signed in yet'}
+              </p>
+            </div>
+            {u.id === user.id ? (
+              <p class="text-sm">
+                <a href="/workspace/account">Your account page</a>
+              </p>
+            ) : (
+              <details>
+                <summary class="btn btn-sm">
+                  Change<span class="sr-only"> {u.name}</span>
+                </summary>
+                <div class="mt-4 grid w-full gap-5 bg-wash p-4 sm:w-80">
+                  <form method="post" class="grid gap-3">
+                    <input type="hidden" name="action" value="role" />
+                    <input type="hidden" name="id" value={u.id} />
+                    <Select name="role" id={`role-${u.id}`} label="Role" any={null} options={roles} value={u.role} />
+                    <div>
+                      <button class="btn btn-sm">Save role</button>
+                    </div>
+                  </form>
+                  <form method="post" class="grid gap-3 border-t border-line pt-4">
+                    <input type="hidden" name="action" value="password" />
+                    <input type="hidden" name="id" value={u.id} />
+                    <Field name="newPassword" id={`pw-${u.id}`} label="New password" type="password" autocomplete="new-password" />
+                    <div>
+                      <button class="btn btn-sm">Reset password</button>
+                    </div>
+                  </form>
+                  <form method="post" class="border-t border-line pt-4" data-confirm={u.isActive ? 'Turn off this account?' : undefined}>
+                    <input type="hidden" name="action" value="active" />
+                    <input type="hidden" name="id" value={u.id} />
+                    <input type="hidden" name="to" value={u.isActive ? 'off' : 'on'} />
+                    <button class={u.isActive ? 'btn btn-sm btn-danger' : 'btn btn-sm'}>{u.isActive ? 'Turn off account' : 'Turn on account'}</button>
+                  </form>
+                </div>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+    <section aria-labelledby="add" class="max-w-xl">
+      <h2 id="add" class="text-xl!">
+        Add a person
+      </h2>
+      <form method="post" class="mt-5 grid gap-5" novalidate>
+        <input type="hidden" name="action" value="create" />
+        <Field
+          name="name"
+          label="Name"
+          hint="Staff see this name beside every decision."
+          autocomplete="off"
+          value={creating ? state.values['name'] : undefined}
+          error={creating ? state.errors['name'] : undefined}
+        />
+        <Field
+          name="email"
+          label="Email"
+          type="email"
+          autocomplete="off"
+          value={creating ? state.values['email'] : undefined}
+          error={creating ? state.errors['email'] : undefined}
+        />
+        <Select
+          name="role"
+          label="Role"
+          any="Choose one"
+          options={roles}
+          value={creating ? state.values['role'] : undefined}
+          error={creating ? state.errors['role'] : undefined}
+        />
+        <Field
+          name="password"
+          label="First password"
+          hint="At least 12 characters. They can change it after signing in."
+          type="password"
+          autocomplete="new-password"
+          error={creating ? state.errors['password'] : undefined}
+        />
+        <div>
+          <button class="btn btn-primary">Create account</button>
+        </div>
+      </form>
+    </section>
+    <section aria-labelledby="roles">
+      <h2 id="roles" class="text-xl!">
+        What each role can do
+      </h2>
+      <div class="table-frame mt-4" tabindex="0" role="region" aria-label="Roles">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Role</th>
+              <th scope="col">Edit records</th>
+              {REVIEW_STEP_KEYS.map((s) => (
+                <th scope="col">{REVIEW_STEP[s].label}</th>
+              ))}
+              <th scope="col">Import data</th>
+              <th scope="col">Answer requests</th>
+              <th scope="col">Audit log</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ROLE_KEYS.map((k) => (
+              <tr>
+                <th scope="row">{ROLE[k]}</th>
+                {(
+                  ['records.edit', ...REVIEW_STEP_KEYS.map((s) => REVIEW_STEP[s].permission), 'datasets.import', 'submissions.handle', 'audit.view'] as const
+                ).map((p) => (
+                  <td>{can(k, p) ? 'Yes' : 'No'}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</Admin>

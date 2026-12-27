@@ -1,0 +1,212 @@
+---
+import { z } from 'zod';
+import Empty from '../../../components/ui/Empty.astro';
+import Notice from '../../../components/ui/Notice.astro';
+import Sources from '../../../components/ui/Sources.astro';
+import Admin from '../../../layouts/Admin.astro';
+import { can, REVIEW_STEP, REVIEW_STEP_KEYS, stepsFor } from '../../../domain/roles.ts';
+import { RECORD_TYPE, RECORD_TYPE_KEYS } from '../../../domain/vocab.ts';
+import { formatPeso, formatStamp, plural } from '../../../lib/format.ts';
+import { attention } from '../../../server/admin.ts';
+import { citationsFor } from '../../../server/citations.ts';
+import { emptyForm, flash, handleForm, readQuery, requireUser } from '../../../server/http.ts';
+import { labelsFor, refKey } from '../../../server/queries/labels.ts';
+import { isPublishable, readRecord } from '../../../server/records.ts';
+import { BATCHABLE, decideMany, passedSteps, queue } from '../../../server/review.ts';
+
+const user = requireUser(Astro.locals, 'staff.view');
+const states = ['open', 'returned', 'rejected', 'approved'] as const;
+const STATE = { open: 'Waiting', returned: 'Returned', rejected: 'Rejected', approved: 'Approved' };
+const q = readQuery(Astro.url, z.object({ type: z.enum(RECORD_TYPE_KEYS).optional(), state: z.enum(states).optional() }));
+const state = q.state ?? 'open';
+
+const list = <T extends z.ZodType>(x: T) => z.union([z.array(x), x.transform((v) => [v])]);
+let form = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z.object({ item: list(z.uuid()).optional(), step: list(z.enum(REVIEW_STEP_KEYS)).optional(), note: z.string().trim().max(1000).optional() });
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    const items = (d.item ?? []) as string[];
+    const steps = (d.step ?? []) as (typeof REVIEW_STEP_KEYS)[number][];
+    if (!items.length || !steps.length) {
+      flash(Astro, items.length ? 'Tick what you checked, then sign.' : 'Select at least one record.', 'error');
+      return Astro.redirect(Astro.url.pathname + Astro.url.search, 303);
+    }
+    const done = await decideMany(items, user, steps, d.note ?? '');
+    flash(
+      Astro,
+      `${plural(done.signed, 'record')} signed, ${done.published} published.${done.skipped.length ? ` ${done.skipped.length} skipped: ${[...new Set(done.skipped)].join(' ')}` : ''}`,
+      done.signed ? 'ok' : 'error',
+    );
+    return Astro.redirect(Astro.url.pathname + Astro.url.search, 303);
+  });
+  if (r.response) return r.response;
+  form = r.state;
+}
+
+const items = await queue({ type: q.type, state });
+const [labels, passed, a] = await Promise.all([
+  labelsFor(
+    items.map((i) => ({ type: i.recordType, id: i.recordId })),
+    null,
+  ),
+  passedSteps(items.map((i) => i.id)),
+  attention(),
+]);
+const batch = state === 'open' && q.type && BATCHABLE.has(q.type) && items.length > 1;
+const cites = batch ? await citationsFor(items.map((i) => ({ type: i.recordType, id: i.recordId }))) : [];
+const records = batch
+  ? new Map(
+      await Promise.all(
+        items.filter((i) => isPublishable(i.recordType)).map(async (i) => [i.id, await readRecord(i.recordType as 'disclosure', i.recordId)] as const),
+      ),
+    )
+  : new Map();
+const mySteps = stepsFor(items[0]?.isSensitive ?? true).filter((s) => can(user.role, REVIEW_STEP[s].permission));
+const link = (type?: string, s: string = state) =>
+  `/admin/review${type || s !== 'open' ? `?${new URLSearchParams({ ...(type ? { type } : {}), ...(s !== 'open' ? { state: s } : {}) })}` : ''}`;
+---
+
+<Admin title="Review" lead="A record goes public only after each check is signed by someone allowed to give it.">
+  {form.message && (
+    <Notice tone="bad" role="alert" class="mb-6">
+      <p>{form.message}</p>
+    </Notice>
+  )}
+  <div class="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-y border-line py-2 text-sm">
+    <ul class="flex flex-wrap gap-x-1">
+      <li>
+        <a href={link(undefined)} class:list={['btn btn-sm btn-quiet', !q.type && 'bg-accent-wash']} aria-current={!q.type ? 'true' : undefined}>
+          All types
+        </a>
+      </li>
+      {a.review.map((r) => (
+        <li>
+          <a
+            href={link(r.type)}
+            class:list={['btn btn-sm btn-quiet', q.type === r.type && 'bg-accent-wash']}
+            aria-current={q.type === r.type ? 'true' : undefined}
+          >
+            {RECORD_TYPE[r.type]} ({r.n})
+          </a>
+        </li>
+      ))}
+    </ul>
+    <ul class="flex flex-wrap gap-x-4">
+      {states.map((s) => (
+        <li>
+          <a href={link(q.type, s)} aria-current={s === state ? 'true' : undefined} class={s === state ? 'font-semibold' : ''}>
+            {STATE[s]}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </div>
+
+  {items.length === 0 ? (
+    <div class="mt-8">
+      <Empty title={state === 'open' ? 'Nothing is waiting' : `No ${STATE[state].toLowerCase()} reviews`}>
+        <p>{state === 'open' ? 'New and changed records appear here.' : 'Choose another state above.'}</p>
+      </Empty>
+    </div>
+  ) : (
+    <form method="post" data-batch>
+      {batch && (
+        <p class="border-b border-line py-3" data-batch-all hidden>
+          <label class="check">
+            <input type="checkbox" />
+            <span>Select all {items.length}</span>
+          </label>
+        </p>
+      )}
+      <ul>
+        {items.map((i) => {
+          const label = labels.get(refKey({ type: i.recordType, id: i.recordId }));
+          const done = passed.get(i.id) ?? new Set();
+          const r = records.get(i.id);
+          return (
+            <li class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 border-b border-line py-4">
+              {batch ? (
+                <input
+                  type="checkbox"
+                  class="mt-1 size-5 accent-[var(--accent)]"
+                  name="item"
+                  value={i.id}
+                  id={`c-${i.id}`}
+                  aria-label={`Select ${label?.label ?? 'record'}`}
+                />
+              ) : (
+                <span />
+              )}
+              <div class:list={['min-w-0', !batch && '-ml-4']}>
+                <p class="font-semibold">
+                  <a href={`/admin/review/${i.id}`}>{label?.label ?? 'Record no longer exists'}</a>
+                </p>
+                <p class="text-sm text-ink-2">
+                  {[!q.type && RECORD_TYPE[i.recordType], i.proposal ? `Proposed change: ${i.reason}` : i.reason, `Opened ${formatStamp(i.openedAt)}`]
+                    .filter(Boolean)
+                    .join('. ')}
+                </p>
+                {state === 'open' && (
+                  <p class="mt-1 text-sm">
+                    {stepsFor(i.isSensitive).filter((s) => !done.has(s)).length === stepsFor(i.isSensitive).length
+                      ? 'No checks signed yet'
+                      : `Still needs ${stepsFor(i.isSensitive)
+                          .filter((s) => !done.has(s))
+                          .map((s) => REVIEW_STEP[s].label.toLowerCase())
+                          .join(' and ')}`}
+                  </p>
+                )}
+                {batch && r && (
+                  <details class="mt-2">
+                    <summary class="text-sm text-accent underline underline-offset-2">Show figures and source</summary>
+                    <div class="mt-3 grid gap-4 border-l-2 border-line pl-4">
+                      {i.recordType === 'disclosure' && (
+                        <dl class="kv">
+                          <dt>Net worth</dt>
+                          <dd>{formatPeso(r.netWorth)}</dd>
+                          <dt>Assets</dt>
+                          <dd>{r.totalAssets ? formatPeso(r.totalAssets) : 'Not stated'}</dd>
+                          <dt>Liabilities</dt>
+                          <dd>{r.totalLiabilities ? formatPeso(r.totalLiabilities) : 'Not stated'}</dd>
+                          {r.note && (
+                            <>
+                              <dt>Note</dt>
+                              <dd>{r.note}</dd>
+                            </>
+                          )}
+                        </dl>
+                      )}
+                      <Sources citations={cites.filter((c) => c.recordId === i.recordId)} />
+                    </div>
+                  </details>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {batch && mySteps.length > 0 && (
+        <fieldset class="mt-8 grid max-w-2xl gap-4 bg-wash p-5">
+          <legend class="sr-only">Sign the selected records</legend>
+          <p class="font-semibold">Sign the selected records together</p>
+          <p class="text-sm text-ink-2">Use this when one source lists many of them. Every tick applies to every record you select.</p>
+          {mySteps.map((s) => (
+            <label class="check">
+              <input type="checkbox" name="step" value={s} />
+              <span>
+                <strong>{REVIEW_STEP[s].label}.</strong> {REVIEW_STEP[s].attest}
+              </span>
+            </label>
+          ))}
+          <div class="field">
+            <label for="note">Note (optional)</label>
+            <input class="input" id="note" name="note" maxlength="1000" />
+          </div>
+          <div>
+            <button class="btn btn-primary">Sign selected records</button>
+          </div>
+        </fieldset>
+      )}
+    </form>
+  )}
+</Admin>

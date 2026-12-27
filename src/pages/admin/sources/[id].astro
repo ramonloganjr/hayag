@@ -1,0 +1,158 @@
+---
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import Field from '../../../components/ui/Field.astro';
+import Notice from '../../../components/ui/Notice.astro';
+import Select from '../../../components/ui/Select.astro';
+import Admin from '../../../layouts/Admin.astro';
+import { db, t } from '../../../db/client.ts';
+import { ACCESS_STATUS, SOURCE_KIND, SOURCE_KIND_KEYS } from '../../../domain/vocab.ts';
+import { formatDateTime } from '../../../lib/format.ts';
+import { isWebAddress } from '../../../server/editor.ts';
+import { AppError } from '../../../server/errors.ts';
+import { emptyForm, flash, handleForm, requireUser } from '../../../server/http.ts';
+import { checkSource } from '../../../server/ingest/sources.ts';
+import { checksOf, saveSource } from '../../../server/manage.ts';
+
+const user = requireUser(Astro.locals, 'sources.manage');
+const isNew = Astro.params.id === 'new';
+const id = isNew ? null : Astro.params.id!;
+if (id && !z.uuid().safeParse(id).success) throw new AppError(404, 'That source does not exist.');
+const maybe = z
+  .string()
+  .trim()
+  .max(1000)
+  .optional()
+  .transform((v) => v || null);
+
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z.discriminatedUnion('action', [
+    z.object({
+      action: z.literal('save'),
+      name: z.string().trim().min(2, 'Give it a name.').max(160),
+      organization: z.string().trim().min(2, 'Name who runs it.').max(200),
+      kind: z.enum(SOURCE_KIND_KEYS, 'Choose one.'),
+      url: z.string().trim().max(1000).refine(isWebAddress, 'Enter a full web address that starts with https:// or http://.'),
+      holds: z.string().trim().min(5, 'Say what readers find there.').max(1000),
+      accessNote: maybe,
+      limitations: maybe,
+      license: maybe,
+      isEnabled: z
+        .string()
+        .optional()
+        .transform((v) => v === 'on'),
+    }),
+    z.object({ action: z.literal('check') }),
+  ]);
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    if (d.action === 'check') {
+      if (!id) throw new AppError(422, 'Save the source first.');
+      const got = await checkSource(id);
+      flash(Astro, `${ACCESS_STATUS[got.outcome].label}. ${ACCESS_STATUS[got.outcome].plain}`, got.outcome === 'open' ? 'ok' : 'error');
+      return Astro.redirect(Astro.url.pathname, 303);
+    }
+    const { action: _, ...values } = d;
+    const saved = await saveSource(id, values, user);
+    flash(Astro, 'Saved.');
+    return Astro.redirect(`/admin/sources/${saved}`, 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+
+const [s] = id ? await db.select().from(t.sources).where(eq(t.sources.id, id)) : [];
+if (id && !s) throw new AppError(404, 'That source does not exist.');
+const checks = id ? await checksOf(id) : [];
+const sent = state.values['action'] === 'save';
+const val = (k: 'name' | 'organization' | 'kind' | 'url' | 'holds' | 'accessNote' | 'limitations' | 'license') =>
+  sent ? state.values[k] : (s?.[k] ?? undefined);
+const err = state.errors;
+---
+
+<Admin title={s?.name ?? 'Add a source'} crumbs={[{ label: 'Sources', href: '/admin/sources' }, { label: s ? 'This source' : 'New' }]}>
+  {s && (
+    <form slot="aside" method="post">
+      <input type="hidden" name="action" value="check" />
+      <button class="btn">Check access now</button>
+    </form>
+  )}
+  <div class="grid max-w-3xl gap-14">
+    {state.message && (
+      <Notice tone="bad" role="alert">
+        <p>{state.message}</p>
+      </Notice>
+    )}
+    <form method="post" class="grid gap-6" novalidate>
+      <input type="hidden" name="action" value="save" />
+      <Field name="name" label="Name" maxlength={160} value={val('name')} error={err['name']} />
+      <Field name="organization" label="Run by" maxlength={200} value={val('organization')} error={err['organization']} />
+      <Select
+        name="kind"
+        label="Kind"
+        any="Choose one"
+        options={SOURCE_KIND_KEYS.map((k) => ({ value: k, label: SOURCE_KIND[k] }))}
+        value={val('kind')}
+        error={err['kind']}
+      />
+      <Field name="url" label="Address" type="url" maxlength={1000} value={val('url')} error={err['url']} />
+      <Field name="holds" label="What it holds" rows={3} maxlength={1000} value={val('holds')} error={err['holds']} />
+      <Field
+        name="accessNote"
+        label="Access"
+        hint="Such as a request form, a fee or a block on software."
+        rows={2}
+        optional
+        maxlength={1000}
+        value={val('accessNote')}
+        error={err['accessNote']}
+      />
+      <Field name="limitations" label="Limits" rows={2} optional maxlength={1000} value={val('limitations')} error={err['limitations']} />
+      <Field name="license" label="License" optional maxlength={1000} value={val('license')} error={err['license']} />
+      <label class="check">
+        <input type="checkbox" name="isEnabled" checked={sent ? state.values['isEnabled'] === 'on' : (s?.isEnabled ?? true)} />
+        <span>Check automatically that it still answers</span>
+      </label>
+      <div>
+        <button class="btn btn-primary">Save source</button>
+      </div>
+    </form>
+    {checks.length > 0 && (
+      <section aria-labelledby="checks">
+        <h2 id="checks" class="text-xl!">
+          Latest checks
+        </h2>
+        <div class="table-frame mt-4" tabindex="0" role="region" aria-label="Latest checks">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Result</th>
+                <th scope="col" class="num">
+                  Status
+                </th>
+                <th scope="col" class="num">
+                  Time
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {checks.map((c) => (
+                <tr>
+                  <td class="whitespace-nowrap">{formatDateTime(c.checkedAt)}</td>
+                  <td>
+                    {ACCESS_STATUS[c.outcome].label}
+                    {c.note && <span class="block text-sm text-ink-2">{c.note}</span>}
+                  </td>
+                  <td class="num">{c.httpStatus ?? 'None'}</td>
+                  <td class="num">{c.latencyMs === null ? 'None' : `${c.latencyMs} ms`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    )}
+  </div>
+</Admin>

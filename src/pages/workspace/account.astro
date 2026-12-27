@@ -1,0 +1,126 @@
+---
+import { z } from 'zod';
+import Field from '../../components/ui/Field.astro';
+import Notice from '../../components/ui/Notice.astro';
+import PageHead from '../../components/ui/PageHead.astro';
+import Base from '../../layouts/Base.astro';
+import { ROLE } from '../../domain/roles.ts';
+import { formatDateTime, plural } from '../../lib/format.ts';
+import { sha256 } from '../../lib/text.ts';
+import { changePassword, confirmPassword, SESSION_COOKIE, sessionsOf, signOutOthers } from '../../server/auth.ts';
+import { AppError } from '../../server/errors.ts';
+import { emptyForm, flash, handleForm, requireUser } from '../../server/http.ts';
+import { deleteAccount } from '../../server/workspace.ts';
+
+const user = requireUser(Astro.locals, 'workspace.use');
+const token = Astro.cookies.get(SESSION_COOKIE)?.value;
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z.discriminatedUnion('action', [
+    z.object({
+      action: z.literal('password'),
+      current: z.string().min(1, 'Enter your current password.').max(200),
+      next: z.string().min(12, 'Use at least 12 characters.').max(200),
+    }),
+    z.object({ action: z.literal('others') }),
+    z.object({ action: z.literal('delete'), confirm: z.string().min(1, 'Enter your password.').max(200) }),
+  ]);
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    if (d.action === 'password') {
+      await changePassword(user, d, token);
+      flash(Astro, 'Password changed. Other devices are signed out.');
+      return Astro.redirect('/workspace/account', 303);
+    }
+    if (d.action === 'others') {
+      await signOutOthers(user.id, token);
+      flash(Astro, 'Other devices are signed out.');
+      return Astro.redirect('/workspace/account', 303);
+    }
+    if (!(await confirmPassword(user, d.confirm))) throw new AppError(422, 'Your account was not deleted.', { confirm: 'That is not your password.' });
+    await deleteAccount(user);
+    Astro.cookies.delete(SESSION_COOKIE, { path: '/' });
+    Astro.cookies.delete('hayag_preview', { path: '/' });
+    flash(Astro, 'Your account and collections are deleted.');
+    return Astro.redirect('/', 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+const sessions = await sessionsOf(user.id);
+const others = sessions.filter((s) => s.hash !== sha256(token ?? '')).length;
+---
+
+<Base title="Your account" noindex>
+  <PageHead title="Your account" crumbs={[{ label: 'Workspace', href: '/workspace' }, { label: 'Account' }]} />
+  <div class="shell">
+    <div class="grid max-w-3xl gap-14">
+      {state.message && (
+        <Notice tone="bad" role="alert">
+          <p>{state.message}</p>
+        </Notice>
+      )}
+      <dl class="kv">
+        <dt>Name</dt>
+        <dd>{user.name}</dd>
+        <dt>Email</dt>
+        <dd>{user.email}</dd>
+        <dt>Role</dt>
+        <dd>{ROLE[user.role]}</dd>
+      </dl>
+      <section>
+        <h2>Change your password</h2>
+        <form method="post" class="mt-5 grid max-w-md gap-5" novalidate>
+          <input type="hidden" name="action" value="password" />
+          <Field name="current" label="Current password" type="password" autocomplete="current-password" required error={state.errors['current']} />
+          <Field
+            name="next"
+            label="New password"
+            type="password"
+            autocomplete="new-password"
+            hint="At least 12 characters."
+            required
+            error={state.errors['next']}
+          />
+          <div>
+            <button class="btn btn-primary">Change password</button>
+          </div>
+        </form>
+      </section>
+      <section>
+        <h2>Where you are signed in</h2>
+        <p class="mt-2 text-ink-2">Every sign-in ends after 12 hours.</p>
+        <ul class="mt-4 border-t border-line">
+          {sessions.map((s) => (
+            <li class="border-b border-line py-3">
+              <p>
+                {s.hash === sha256(token ?? '') ? 'This device' : 'Another device'}, since {formatDateTime(s.createdAt)}
+              </p>
+              <p class="text-sm break-words text-ink-3">{s.userAgent ?? 'Browser not stated'}</p>
+            </li>
+          ))}
+        </ul>
+        {others > 0 && (
+          <form method="post" class="mt-4">
+            <input type="hidden" name="action" value="others" />
+            <button class="btn">Sign out {plural(others, 'other device')}</button>
+          </form>
+        )}
+      </section>
+      <section>
+        <h2>Delete your account</h2>
+        <p class="mt-2 max-w-[60ch]">
+          This deletes your collections, notes and timelines at once. We cannot bring them back. The staff audit log keeps your name beside actions you took as
+          staff.
+        </p>
+        <form method="post" class="mt-5 grid max-w-md gap-5" data-confirm="Delete your account and everything in your workspace?" novalidate>
+          <input type="hidden" name="action" value="delete" />
+          <Field name="confirm" label="Your password" type="password" autocomplete="current-password" required error={state.errors['confirm']} />
+          <div>
+            <button class="btn btn-danger">Delete my account</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+</Base>

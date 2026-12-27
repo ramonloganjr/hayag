@@ -1,0 +1,270 @@
+---
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import Field from '../../../components/ui/Field.astro';
+import Icon from '../../../components/ui/Icon.astro';
+import Notice from '../../../components/ui/Notice.astro';
+import Select from '../../../components/ui/Select.astro';
+import Admin from '../../../layouts/Admin.astro';
+import { db, t } from '../../../db/client.ts';
+import { can } from '../../../domain/roles.ts';
+import { formatBytes, formatInt, formatStamp, plural } from '../../../lib/format.ts';
+import { actorOf } from '../../../server/auth.ts';
+import { isWebAddress, sourceOptions } from '../../../server/editor.ts';
+import { AppError } from '../../../server/errors.ts';
+import { emptyForm, flash, handleForm, requireUser } from '../../../server/http.ts';
+import { processVersion, receive, versionsOf } from '../../../server/ingest/datasets.ts';
+import { enqueue } from '../../../server/ingest/jobs.ts';
+import { saveDataset, setDatasetPublic } from '../../../server/manage.ts';
+
+const user = requireUser(Astro.locals, 'datasets.import');
+const isNew = Astro.params.id === 'new';
+const id = isNew ? null : Astro.params.id!;
+if (id && !z.uuid().safeParse(id).success) throw new AppError(404, 'That dataset does not exist.');
+/** Files up to this size load while you wait. Larger ones go to the background worker. */
+const INLINE = 15_000_000;
+const long = (what: string) => z.string().trim().min(5, `Describe ${what}.`).max(2000);
+const address = z
+  .string()
+  .trim()
+  .max(1000)
+  .refine((v) => !v || isWebAddress(v), 'Enter a full web address that starts with https:// or http://.')
+  .transform((v) => v || null);
+
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const Form = z.discriminatedUnion('action', [
+    z.object({
+      action: z.literal('save'),
+      title: z.string().trim().min(5, 'Give it a title.').max(160),
+      description: long('what it holds'),
+      sourceId: z.uuid('Choose a source.'),
+      url: address,
+      license: z.string().trim().min(3, 'State the license, or “Not stated”.').max(300),
+      population: long('what it covers'),
+      limitations: long('what is missing or uncertain'),
+    }),
+    z.object({ action: z.literal('upload'), file: z.instanceof(File, { message: 'Choose a file.' }).refine((f) => f.size > 0, 'Choose a file.') }),
+    z.object({ action: z.literal('pull') }),
+    z.object({ action: z.literal('reload'), versionId: z.uuid() }),
+    z.object({ action: z.literal('visibility'), isPublic: z.enum(['yes', 'no']), checked: z.string().optional() }),
+  ]);
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    const by = actorOf(user);
+    if (d.action === 'save') {
+      const { action: _, ...values } = d;
+      const saved = await saveDataset(id, values, user);
+      flash(Astro, isNew ? 'Saved. Now add the file.' : 'Saved.');
+      return Astro.redirect(`/admin/datasets/${saved}`, 303);
+    }
+    if (!id) throw new AppError(422, 'Save the description first.');
+    if (d.action === 'visibility') {
+      await setDatasetPublic(id, d.isPublic === 'yes', d.checked === 'on', user);
+      flash(Astro, d.isPublic === 'yes' ? 'Everyone can now see this dataset.' : 'Only staff can now see this dataset.');
+    } else if (d.action === 'pull') {
+      await enqueue('dataset.pull', { datasetId: id }, by);
+      flash(Astro, 'Download queued. It runs in the background.');
+    } else if (d.action === 'reload') {
+      await enqueue('dataset.process', { versionId: d.versionId }, by);
+      flash(Astro, 'Queued. It loads again in the background.');
+    } else {
+      const got = await receive(
+        id,
+        { bytes: new Uint8Array(await d.file.arrayBuffer()), name: d.file.name, from: `Uploaded by staff: ${d.file.name.slice(0, 160)}` },
+        by,
+      );
+      if (!got.isNew) flash(Astro, 'This is the same file as an earlier version, so nothing changed.');
+      else if (d.file.size > INLINE) {
+        await enqueue('dataset.process', { versionId: got.versionId }, by);
+        flash(Astro, 'Stored. It is large, so it loads in the background.');
+      } else {
+        try {
+          const done = await processVersion(got.versionId, by);
+          flash(Astro, `Loaded ${plural(done.rows, 'row')}, with ${plural(done.issues, 'known problem')}.`);
+        } catch (e) {
+          flash(
+            Astro,
+            `The file is stored but did not load. ${e instanceof AppError ? e.message : 'Its content could not be read. Check that it is not damaged.'}`,
+            'error',
+          );
+        }
+      }
+    }
+    return Astro.redirect(Astro.url.pathname, 303);
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+
+const [d] = id ? await db.select().from(t.datasets).where(eq(t.datasets.id, id)) : [];
+if (id && !d) throw new AppError(404, 'That dataset does not exist.');
+const versions = id ? await versionsOf(id) : [];
+const val = (k: 'title' | 'description' | 'sourceId' | 'url' | 'license' | 'population' | 'limitations') =>
+  state.values['action'] === 'save' ? state.values[k] : (d?.[k] ?? undefined);
+const err = state.errors;
+const STATE = { received: 'Waiting to load', profiled: 'Loading', loaded: 'Loaded', failed: 'Did not load' } as const;
+---
+
+<Admin title={d?.title ?? 'Add a dataset'} crumbs={[{ label: 'Datasets', href: '/admin/datasets' }, { label: d ? 'This dataset' : 'New' }]}>
+  {d && versions.length > 0 && (
+    <div slot="aside" class="flex flex-wrap gap-2">
+      {d.target !== 'contracts' && versions.some((v) => v.state === 'loaded') && (
+        <a class="btn" href={`/admin/datasets/${d.id}/officials`}>
+          Add officials from it
+        </a>
+      )}
+      <a class="btn btn-quiet" href={`/datasets/${d.slug}`}>
+        See its page
+      </a>
+    </div>
+  )}
+  <div class="grid max-w-3xl gap-14">
+    {state.message && (
+      <Notice tone="bad" role="alert">
+        <p>{state.message}</p>
+      </Notice>
+    )}
+
+    {d && (
+      <section aria-labelledby="versions">
+        <h2 id="versions" class="text-xl!">
+          Versions
+        </h2>
+        {versions.length === 0 && <p class="mt-3 text-ink-2">No file yet. Upload one below.</p>}
+        <ol class="mt-4">
+          {versions.map((v) => (
+            <li class="grid gap-x-6 gap-y-2 border-t border-line py-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div>
+                <p class="font-semibold">
+                  Version {v.version}: {STATE[v.state].toLowerCase()}
+                </p>
+                <p class="text-ink-2">
+                  {v.originalName}, {formatBytes(v.byteSize)}, received {formatStamp(v.retrievedAt)}
+                  {v.rowCount !== null && `, ${formatInt(v.rowCount)} rows`}
+                </p>
+                {v.error && <p class="mt-1 text-bad">{v.error}</p>}
+                {v.quality.length > 0 && (
+                  <details class="mt-2">
+                    <summary class="text-sm text-accent underline underline-offset-2">{plural(v.quality.length, 'known problem')}</summary>
+                    <ul class="mt-2 grid gap-2 text-sm">
+                      {v.quality.map((x) => (
+                        <li class="flex gap-2">
+                          <Icon name={x.severity === 'info' ? 'info' : 'alert'} class={x.severity === 'info' ? 'text-ink-3' : 'text-warn'} size={16} />
+                          <span>
+                            {x.message} ({plural(x.rows, 'row')})
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+              {v.state !== 'loaded' && (
+                <form method="post">
+                  <input type="hidden" name="action" value="reload" />
+                  <input type="hidden" name="versionId" value={v.id} />
+                  <button class="btn btn-sm">Load again</button>
+                </form>
+              )}
+            </li>
+          ))}
+        </ol>
+        <div class="mt-6 grid gap-6 bg-wash p-5">
+          <form method="post" enctype="multipart/form-data" class="grid gap-4">
+            <input type="hidden" name="action" value="upload" />
+            <div class="field">
+              <label for="file">Add a new version from a file</label>
+              <p class="hint" id="file-hint">
+                CSV, TSV, Excel, JSON, JSON Lines, XML or Parquet, up to 200 MB.
+              </p>
+              <input
+                class="input"
+                id="file"
+                name="file"
+                type="file"
+                required
+                accept=".csv,.tsv,.xlsx,.xls,.json,.jsonl,.ndjson,.xml,.parquet"
+                aria-describedby="file-hint"
+                aria-invalid={err['file'] ? 'true' : undefined}
+              />
+              {err['file'] && <p class="field-error">{err['file']}</p>}
+            </div>
+            <div>
+              <button class="btn btn-primary">Upload</button>
+            </div>
+          </form>
+          {d.url && (
+            <form method="post" class="border-t border-line pt-5">
+              <input type="hidden" name="action" value="pull" />
+              <button class="btn">Download the latest from the publisher</button>
+            </form>
+          )}
+        </div>
+      </section>
+    )}
+
+    {d && can(user.role, 'review.editorial') && (
+      <section aria-labelledby="who">
+        <h2 id="who" class="text-xl!">
+          Who sees it
+        </h2>
+        <form method="post" class="mt-3 grid gap-4">
+          <input type="hidden" name="action" value="visibility" />
+          <input type="hidden" name="isPublic" value={d.isPublic ? 'no' : 'yes'} />
+          <p class="text-ink-2">{d.isPublic ? 'Everyone can see and download this dataset.' : 'Only staff can see this dataset.'}</p>
+          {!d.isPublic && (
+            <div>
+              <label class="check">
+                <input type="checkbox" name="checked" />
+                <span>
+                  I looked through the rows. They hold no home addresses, ID numbers, contact details or other private personal data, and the license lets us
+                  publish them.
+                </span>
+              </label>
+              {err['checked'] && <p class="field-error">{err['checked']}</p>}
+            </div>
+          )}
+          <div>
+            <button class="btn">{d.isPublic ? 'Limit to staff' : 'Make public'}</button>
+          </div>
+        </form>
+      </section>
+    )}
+
+    <section aria-labelledby="about">
+      <h2 id="about" class="text-xl!">
+        {d ? 'Description' : 'Describe it first'}
+      </h2>
+      <form method="post" class="mt-5 grid gap-6" novalidate>
+        <input type="hidden" name="action" value="save" />
+        <Field name="title" label="Title" maxlength={160} value={val('title')} error={err['title']} />
+        <Field name="description" label="What it holds" rows={3} maxlength={2000} value={val('description')} error={err['description']} />
+        <Select name="sourceId" label="Publisher" any="Choose one" options={await sourceOptions()} value={val('sourceId')} error={err['sourceId']} />
+        <Field name="url" label="Download address" type="url" optional maxlength={1000} value={val('url')} error={err['url']} />
+        <Field
+          name="population"
+          label="What it covers"
+          hint="Who or what is counted, where, and for which years."
+          rows={2}
+          maxlength={2000}
+          value={val('population')}
+          error={err['population']}
+        />
+        <Field
+          name="limitations"
+          label="Limits"
+          hint="What is missing, unverified or easy to misread."
+          rows={3}
+          maxlength={2000}
+          value={val('limitations')}
+          error={err['limitations']}
+        />
+        <Field name="license" label="License" maxlength={300} value={val('license')} error={err['license']} />
+        <div>
+          <button class="btn btn-primary">{d ? 'Save description' : 'Save and add the file'}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</Admin>

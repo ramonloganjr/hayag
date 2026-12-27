@@ -1,0 +1,350 @@
+---
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import Field from '../../../../components/ui/Field.astro';
+import Notice from '../../../../components/ui/Notice.astro';
+import RecordFields from '../../../../components/ui/RecordFields.astro';
+import Select from '../../../../components/ui/Select.astro';
+import Admin from '../../../../layouts/Admin.astro';
+import { db, t } from '../../../../db/client.ts';
+import { can } from '../../../../domain/roles.ts';
+import { CASE_STAGE, RECORD_STATE, RECORD_TYPE } from '../../../../domain/vocab.ts';
+import { formatDate } from '../../../../lib/format.ts';
+import { eventsOfCase, typeSlug } from '../../../../server/admin.ts';
+import {
+  currentParts,
+  fieldsFor,
+  isEditable,
+  MAX_CITES,
+  MAX_PARTIES,
+  parseRecord,
+  PARTY_ROLES,
+  refLists,
+  saveRecord,
+  toForm,
+  type Raw,
+} from '../../../../server/editor.ts';
+import { AppError } from '../../../../server/errors.ts';
+import { flash, handleForm, requireUser } from '../../../../server/http.ts';
+import { labelFor } from '../../../../server/queries/labels.ts';
+import { withdraw } from '../../../../server/review.ts';
+
+const user = requireUser(Astro.locals, 'staff.view');
+const type = Astro.params.type!.replace('-', '_');
+if (!isEditable(type)) throw new AppError(404, 'There is no such kind of record.');
+const isNew = Astro.params.id === 'new';
+const id = isNew ? null : Astro.params.id!;
+if (id && !z.uuid().safeParse(id).success) throw new AppError(404, 'That record does not exist.');
+const edit = can(user.role, 'records.edit');
+if (isNew && !edit) throw new AppError(403, 'Your role cannot add records.');
+
+const before = id ? await currentParts(type, id) : null;
+const live = before && ['published', 'disputed'].includes(String(before.values['state']));
+const [pending] = id
+  ? await db
+      .select()
+      .from(t.reviewItems)
+      .where(and(eq(t.reviewItems.recordType, type), eq(t.reviewItems.recordId, id), eq(t.reviewItems.state, 'open')))
+  : [];
+// Continue from the change already proposed, so two edits in a row do not lose the first.
+const base = pending?.proposal
+  ? { values: { ...before!.values, ...pending.proposal.values }, citations: pending.proposal.citations, parties: pending.proposal.parties ?? before!.parties }
+  : before;
+let values: Raw = base ? await toForm(type, base.values, base.citations, base.parties) : {};
+if (isNew) for (const [k, v] of Astro.url.searchParams) if (v.length < 200) values[k] = v;
+let errors: Record<string, string> = {};
+let message: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  requireUser(Astro.locals, 'records.edit');
+  const r = await handleForm(
+    Astro.request,
+    z.looseObject({ do: z.enum(['draft', 'submit', 'withdraw']), reason: z.string().max(500).optional(), withdrawReason: z.string().max(500).optional() }),
+    async (d) => {
+      if (d.do === 'withdraw') {
+        if (!id) throw new AppError(422, 'Save the record first.');
+        await withdraw(type, id, d.withdrawReason ?? '', user);
+        flash(Astro, 'Withdrawn. Readers can no longer see this record.');
+        return Astro.redirect(Astro.url.pathname, 303);
+      }
+      const raw = Object.fromEntries(Object.entries(d).filter((e): e is [string, string] => typeof e[1] === 'string'));
+      const parsed = await parseRecord(type, raw);
+      if (Object.keys(parsed.errors).length) throw new AppError(422, 'Some answers need attention.', parsed.errors);
+      const saved = await saveRecord(type, id, user, parsed, { submit: d.do === 'submit', reason: d.reason ?? '' });
+      flash(
+        Astro,
+        {
+          draft: 'Draft saved. Only staff can see it.',
+          queued: 'Sent for review.',
+          proposed: 'Change sent for review. Readers see the current version until it is approved.',
+        }[saved.outcome],
+      );
+      return Astro.redirect(`/admin/records/${typeSlug(type)}/${saved.id}`, 303);
+    },
+  );
+  if (r.response) return r.response;
+  values = r.state.values;
+  errors = r.state.errors;
+  message = r.state.message;
+  Astro.response.status = 422;
+}
+
+const label = id ? await labelFor({ type, id }, null) : null;
+const fields = await fieldsFor(type);
+const lists = await refLists(
+  new Set([
+    ...(type === 'document' ? [] : (['document'] as const)),
+    ...(fields.some((f) => f.kind === 'person') ? (['person'] as const) : []),
+    ...(fields.some((f) => f.kind === 'case') ? (['case'] as const) : []),
+    ...(type === 'case' || fields.some((f) => f.kind === 'entity') ? (['entity'] as const) : []),
+  ]),
+);
+const names = new Map<string, string>([
+  ...lists.people.map((x) => [`person:${x.slug}`, x.label] as const),
+  ...lists.organizations.map((x) => [`organization:${x.slug}`, x.label] as const),
+  ...lists.cases.map((x) => [`case:${x.slug}`, x.label] as const),
+  ...lists.documents.map((x) => [`document:${x.slug}`, x.label] as const),
+]);
+const now = (key: string) => (names.has(key) ? { hint: `Now: ${names.get(key)}` } : {});
+const filled = (prefix: string, key: string, max: number) => Array.from({ length: max }, (_, i) => i).filter((i) => values[`${prefix}.${i}.${key}`]).length;
+const citeRows = Math.min(MAX_CITES, Math.max(2, filled('cite', 'doc', MAX_CITES) + 1));
+const partyRows = Math.min(MAX_PARTIES, Math.max(2, filled('party', 'ref', MAX_PARTIES) + 1));
+const events = type === 'case' && id ? await eventsOfCase(id) : [];
+const recordState = before?.values['state'] as keyof typeof RECORD_STATE | undefined;
+const title = isNew ? `Add ${/^[aeiou]/i.test(RECORD_TYPE[type]) ? 'an' : 'a'} ${RECORD_TYPE[type].toLowerCase()}` : (label?.label ?? 'Record');
+const stages = Object.entries(CASE_STAGE).map(([value, s]) => ({ value, label: s.label }));
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+---
+
+<Admin
+  title={title}
+  crumbs={[{ label: 'Records', href: '/admin/records' }, { label: RECORD_TYPE[type], href: `/admin/records?type=${type}` }, { label: isNew ? 'New' : 'Edit' }]}
+>
+  {id && (
+    <p slot="aside" class="flex flex-wrap gap-3">
+      {type === 'document' && (
+        <a class="btn" href={`/admin/documents/${id}`}>
+          Stored copies
+        </a>
+      )}
+      {pending && (
+        <a class="btn" href={`/admin/review/${pending.id}`}>
+          Open its review
+        </a>
+      )}
+      <a class="btn btn-quiet" href={`/history/${type}/${id}`}>
+        Change history
+      </a>
+      {live && label?.href && (
+        <a class="btn btn-quiet" href={label.href}>
+          See it on the site
+        </a>
+      )}
+    </p>
+  )}
+  {recordState && (
+    <p class="mb-6 text-ink-2">
+      {RECORD_STATE[recordState]}.{pending?.proposal && ` A change is waiting for review: ${pending.reason}.`}
+      {live && ' Saving here proposes a change. It does not alter what readers see.'}
+    </p>
+  )}
+  {message && (
+    <Notice tone="bad" role="alert" class="mb-6">
+      <p>{message}</p>
+    </Notice>
+  )}
+
+  <form method="post" class="grid max-w-3xl gap-12" novalidate>
+    <fieldset disabled={!edit} class="grid gap-6">
+      <legend class="sr-only">Record</legend>
+      <RecordFields fields={fields} values={values} errors={errors} names={names} />
+    </fieldset>
+
+    {type === 'case' && (
+      <fieldset disabled={!edit}>
+        <legend class="text-xl font-semibold">People and organizations in the case</legend>
+        <p class="mt-1 text-ink-2">Name elected and senior officials, and companies. Leave out private individuals and junior staff.</p>
+        <div class="mt-4 grid gap-6">
+          {Array.from({ length: partyRows }, (_, i) => (
+            <div class="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+              <Field
+                name={`party.${i}.ref`}
+                id={`party-${i}-ref`}
+                label="Name"
+                list="list-entity"
+                autocomplete="off"
+                {...now(values[`party.${i}.ref`] ?? '')}
+                value={values[`party.${i}.ref`]}
+                error={errors[`party.${i}.ref`]}
+              />
+              <Select
+                name={`party.${i}.role`}
+                id={`party-${i}-role`}
+                label="Role"
+                any={null}
+                options={PARTY_ROLES.map((x) => ({ value: x, label: cap(x) }))}
+                value={values[`party.${i}.role`] ?? 'named'}
+              />
+              <Select
+                name={`party.${i}.stage`}
+                id={`party-${i}-stage`}
+                label="Stage for this party"
+                any="Same as the case"
+                options={stages}
+                value={values[`party.${i}.stage`]}
+              />
+              <Field name={`party.${i}.note`} id={`party-${i}-note`} label="Note" optional maxlength={300} value={values[`party.${i}.note`]} />
+            </div>
+          ))}
+        </div>
+        <p class="hint mt-3">Save to get another empty row.</p>
+      </fieldset>
+    )}
+
+    {type !== 'document' && (
+      <fieldset disabled={!edit}>
+        <legend class="text-xl font-semibold">Sources</legend>
+        <p class="mt-1 max-w-[65ch] text-ink-2">
+          Cite every source, including any that disagree. Copy quotes word for word: software compares them with our stored text. Is the source missing?{' '}
+          <a href="/admin/records/document/new">Register it first</a>.
+        </p>
+        <div class="mt-4 grid gap-8">
+          {Array.from({ length: citeRows }, (_, i) => (
+            <div class="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+              <Field
+                name={`cite.${i}.doc`}
+                id={`cite-${i}-doc`}
+                class="sm:col-span-2"
+                label="Document"
+                list="list-document"
+                autocomplete="off"
+                {...(values[`cite.${i}.doc`] ? now(`document:${values[`cite.${i}.doc`]}`) : { hint: 'Start typing a title and pick from the list.' })}
+                value={values[`cite.${i}.doc`]}
+                error={errors[`cite.${i}.doc`]}
+              />
+              <Select
+                name={`cite.${i}.support`}
+                id={`cite-${i}-support`}
+                label="What it does"
+                any={null}
+                options={[
+                  { value: 'supports', label: 'Supports this record' },
+                  { value: 'contradicts', label: 'Contradicts this record' },
+                  { value: 'context', label: 'Gives context' },
+                ]}
+                value={values[`cite.${i}.support`] ?? 'supports'}
+              />
+              <Field
+                name={`cite.${i}.locator`}
+                id={`cite-${i}-locator`}
+                label="Where in the document"
+                optional
+                maxlength={200}
+                value={values[`cite.${i}.locator`]}
+              />
+              <Field
+                name={`cite.${i}.quote`}
+                id={`cite-${i}-quote`}
+                class="sm:col-span-2"
+                label="Exact words"
+                optional
+                rows={3}
+                maxlength={2000}
+                value={values[`cite.${i}.quote`]}
+              />
+            </div>
+          ))}
+        </div>
+        <p class="hint mt-3">Save to get another empty row.</p>
+      </fieldset>
+    )}
+
+    {edit && (
+      <div class="grid gap-5 bg-wash p-5">
+        <Field
+          name="reason"
+          label={live ? 'What are you changing, and why?' : 'Note about this change'}
+          hint={live ? 'Readers see this in the change history.' : undefined}
+          optional={!live}
+          maxlength={500}
+          value={values['reason']}
+          error={errors['reason']}
+        />
+        <div class="flex flex-wrap gap-3">
+          <button class="btn btn-primary" name="do" value="submit">
+            {live ? 'Send change for review' : 'Save and send for review'}
+          </button>
+          {!live && (
+            <button class="btn" name="do" value="draft">
+              Save as draft
+            </button>
+          )}
+        </div>
+      </div>
+    )}
+  </form>
+
+  {type === 'case' && id && (
+    <section class="mt-14 max-w-3xl" aria-labelledby="events">
+      <div class="flex flex-wrap items-baseline justify-between gap-4">
+        <h2 id="events" class="text-xl!">
+          Events
+        </h2>
+        {edit && <a href={`/admin/records/case-event/new?caseId=${label?.href?.split('/').pop() ?? ''}`}>Add an event</a>}
+      </div>
+      <ul class="mt-4 border-t border-line">
+        {events.map((e) => (
+          <li class="grid gap-x-6 border-b border-line py-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto]">
+            <span class="text-sm text-ink-2">{formatDate(e.occurredOn, e.precision)}</span>
+            <a href={`/admin/records/case-event/${e.id}`}>{e.title}</a>
+            <span class="text-sm text-ink-2">{RECORD_STATE[e.state]}</span>
+          </li>
+        ))}
+      </ul>
+      {events.length === 0 && <p class="mt-3 text-ink-2">No events yet.</p>}
+    </section>
+  )}
+  {live && can(user.role, 'review.editorial') && edit && (
+    <form method="post" class="mt-16 grid max-w-3xl gap-4 border-t border-line pt-6" data-confirm="Withdraw this record from the public site?" novalidate>
+      <h2 class="text-xl!">Withdraw from the site</h2>
+      <p class="text-ink-2">Use this when a published record should not be public at all. The record and its history are kept for staff.</p>
+      <Field name="withdrawReason" label="Why" maxlength={500} value={values['withdrawReason']} error={errors['withdrawReason']} />
+      <div>
+        <button class="btn btn-danger" name="do" value="withdraw">
+          Withdraw record
+        </button>
+      </div>
+    </form>
+  )}
+
+  <datalist id="list-document">
+    {lists.documents.map((d) => (
+      <option value={d.slug}>{d.label}</option>
+    ))}
+  </datalist>
+  {lists.people.length > 0 && (
+    <datalist id="list-person">
+      {lists.people.map((d) => (
+        <option value={d.slug}>{d.label}</option>
+      ))}
+    </datalist>
+  )}
+  {lists.cases.length > 0 && (
+    <datalist id="list-case">
+      {lists.cases.map((d) => (
+        <option value={d.slug}>{d.label}</option>
+      ))}
+    </datalist>
+  )}
+  {lists.organizations.length > 0 && (
+    <datalist id="list-entity">
+      {lists.people.map((d) => (
+        <option value={`person:${d.slug}`}>{d.label}</option>
+      ))}
+      {lists.organizations.map((d) => (
+        <option value={`organization:${d.slug}`}>{d.label}</option>
+      ))}
+      {type !== 'case' && lists.cases.map((d) => <option value={`case:${d.slug}`}>{d.label}</option>)}
+    </datalist>
+  )}
+</Admin>

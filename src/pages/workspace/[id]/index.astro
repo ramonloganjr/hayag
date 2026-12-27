@@ -1,0 +1,407 @@
+---
+import { z } from 'zod';
+import Empty from '../../../components/ui/Empty.astro';
+import Field from '../../../components/ui/Field.astro';
+import Icon from '../../../components/ui/Icon.astro';
+import Notice from '../../../components/ui/Notice.astro';
+import PageHead from '../../../components/ui/PageHead.astro';
+import SectionIndex from '../../../components/ui/SectionIndex.astro';
+import Select from '../../../components/ui/Select.astro';
+import Base from '../../../layouts/Base.astro';
+import { can } from '../../../domain/roles.ts';
+import { DOCUMENT_KIND, RECORD_TYPE } from '../../../domain/vocab.ts';
+import { formatDate, formatStamp, plural } from '../../../lib/format.ts';
+import { emptyForm, flash, handleForm, requireUser } from '../../../server/http.ts';
+import {
+  addEntry,
+  deleteCollection,
+  documentsOf,
+  getCollection,
+  itemsOf,
+  markSeen,
+  noteItem,
+  removeEntry,
+  removeItem,
+  sourceNews,
+  timelineOf,
+  updateCollection,
+} from '../../../server/workspace.ts';
+
+const user = requireUser(Astro.locals, 'workspace.use');
+const { viewer } = Astro.locals;
+const id = Astro.params.id!;
+const c = await getCollection(id, user);
+const here = `/workspace/${id}`;
+
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const item = z.uuid();
+  const Form = z.discriminatedUnion('action', [
+    z.object({
+      action: z.literal('details'),
+      title: z.string().trim().min(2, 'Give the collection a name.').max(160),
+      question: z.string().trim().max(400).optional(),
+      notes: z.string().trim().max(50_000).optional(),
+      visibility: z.enum(['private', 'team']).optional(),
+    }),
+    z.object({ action: z.literal('note'), item, note: z.string().trim().max(4000) }),
+    z.object({ action: z.literal('remove'), item }),
+    z.object({ action: z.literal('seen'), item: item.optional() }),
+    z.object({
+      action: z.literal('entry'),
+      occurredOn: z.iso.date('Choose a date.'),
+      title: z.string().trim().min(3, 'Say what happened.').max(300),
+      documentId: z.uuid('Choose a source.'),
+    }),
+    z.object({ action: z.literal('entry-remove'), entry: z.uuid() }),
+    z.object({ action: z.literal('delete') }),
+  ]);
+  const r = await handleForm(Astro.request, Form, async (d) => {
+    const done = (message: string, hash = '') => (flash(Astro, message), Astro.redirect(here + hash, 303));
+    switch (d.action) {
+      case 'details':
+        await updateCollection(id, user, d);
+        return done('Changes saved.', '#notes');
+      case 'note':
+        await noteItem(id, d.item, user, d.note);
+        return done('Note saved.', `#i-${d.item}`);
+      case 'remove':
+        await removeItem(id, d.item, user);
+        return done('Record removed from this collection.', '#records');
+      case 'seen':
+        await markSeen(id, user, d.item);
+        return done('Marked as read.', '#records');
+      case 'entry':
+        await addEntry(id, user, viewer, d);
+        return done('Date added to the timeline.', '#timeline');
+      case 'entry-remove':
+        await removeEntry(id, user, d.entry);
+        return done('Date removed.', '#timeline');
+      case 'delete':
+        await deleteCollection(id, user);
+        flash(Astro, 'Collection deleted.');
+        return Astro.redirect('/workspace', 303);
+    }
+  });
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+const at = (action: string) => (state.values['action'] === action ? state : emptyForm());
+const { items, gone } = await itemsOf(id, viewer);
+const [timeline, docs] = await Promise.all([timelineOf(id, items, viewer), documentsOf(items, viewer)]);
+const news = await sourceNews(
+  docs.map((d) => d.document.id),
+  c.createdAt,
+);
+const changed = items.filter((i) => i.changed);
+const details = at('details');
+const entry = at('entry');
+---
+
+<Base title={c.title} noindex>
+  <PageHead title={c.title} lead={c.question ?? undefined} crumbs={[{ label: 'Workspace', href: '/workspace' }, { label: c.title }]}>
+    <p slot="aside" class="flex flex-wrap gap-3">
+      <a class="btn" href={`${here}/report`}>
+        Open as a report
+      </a>
+      <a class="btn" href="#sources">
+        <Icon name="download" />
+        Export sources
+      </a>
+    </p>
+    <p class="mt-4 flex items-center gap-2 text-sm text-ink-2">
+      <Icon name={c.visibility === 'team' ? 'info' : 'lock'} size={16} />
+      {c.mine
+        ? c.visibility === 'team'
+          ? 'Staff can read this collection. Only you can change it.'
+          : 'Only you can see this collection.'
+        : `Shared by ${c.owner}. You can read it but not change it.`}
+    </p>
+  </PageHead>
+
+  <div class="shell grid gap-x-14 gap-y-10 lg:grid-cols-[12rem_minmax(0,1fr)]">
+    <SectionIndex
+      label="In this collection"
+      items={[
+        { href: '#records', label: 'Records', count: items.length },
+        { href: '#timeline', label: 'Timeline', count: timeline.length },
+        { href: '#sources', label: 'Sources', count: docs.length },
+        { href: '#notes', label: c.mine ? 'Notes and settings' : 'Notes' },
+      ]}
+    />
+    <div class="grid min-w-0 gap-16">
+      {state.message && (
+        <Notice tone="bad" role="alert">
+          <p>{state.message}</p>
+        </Notice>
+      )}
+
+      <section id="records" aria-labelledby="records-h">
+        <div class="flex flex-wrap items-baseline justify-between gap-4">
+          <h2 id="records-h">Records</h2>
+          {items.length > 1 && <a href={`/workspace/compare?collection=${id}`}>Compare two of them</a>}
+        </div>
+        {changed.length > 0 && (
+          <Notice tone="warn" class="mt-5" title={`${plural(changed.length, 'record')} changed since you saved ${changed.length === 1 ? 'it' : 'them'}`}>
+            {c.mine && (
+              <form method="post" class="mt-1">
+                <input type="hidden" name="action" value="seen" />
+                <button class="text-accent underline underline-offset-2">Mark all as read</button>
+              </form>
+            )}
+          </Notice>
+        )}
+        {gone.length > 0 && (
+          <Notice class="mt-5">
+            <p>
+              {plural(gone.length, 'saved record')} {gone.length === 1 ? 'is' : 'are'} no longer public.
+            </p>
+          </Notice>
+        )}
+        <div class="mt-5">
+          {items.length === 0 ? (
+            <Empty title="Nothing saved yet">
+              <p>Open an official, case, document or other record and choose Save at the end of it.</p>
+              <p>
+                <a href="/search">Search all records</a>
+              </p>
+            </Empty>
+          ) : (
+            <ul class="border-t border-line">
+              {items.map((i) => (
+                <li id={`i-${i.id}`} class="border-b border-line py-5">
+                  <p class="text-sm text-ink-3">
+                    {RECORD_TYPE[i.type]}, saved {formatStamp(i.addedAt)}
+                  </p>
+                  <p class="font-semibold">{i.href ? <a href={i.href}>{i.label}</a> : i.label}</p>
+                  {i.changed && (
+                    <p class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-warn">
+                      <span class="chip">
+                        <Icon name="alert" size={15} />
+                        {i.type === 'document' ? 'The text at the source changed' : 'This record changed'}
+                      </span>
+                      {i.type === 'document' ? (
+                        i.href && <a href={i.href}>Open the document</a>
+                      ) : (
+                        <a href={`/workspace/compare?left=${i.type}:${i.recordId}@${i.seenVersion}&right=${i.type}:${i.recordId}@${i.latestVersion}`}>
+                          See what changed
+                        </a>
+                      )}
+                      {c.mine && (
+                        <form method="post">
+                          <input type="hidden" name="action" value="seen" />
+                          <input type="hidden" name="item" value={i.id} />
+                          <button class="text-accent underline underline-offset-2">Mark as read</button>
+                        </form>
+                      )}
+                    </p>
+                  )}
+                  {i.note && <p class="mt-2 max-w-[65ch] whitespace-pre-line text-ink-2">{i.note}</p>}
+                  {c.mine && (
+                    <details class="mt-2" open={at('note').values['item'] === i.id}>
+                      <summary class="text-sm text-accent underline underline-offset-2">{i.note ? 'Edit note' : 'Add a note or remove'}</summary>
+                      <div class="mt-3 grid max-w-2xl gap-3">
+                        <form method="post" class="grid gap-3">
+                          <input type="hidden" name="action" value="note" />
+                          <input type="hidden" name="item" value={i.id} />
+                          <Field name="note" id={`note-${i.id}`} label="Your note" rows={3} maxlength={4000} value={i.note} />
+                          <div>
+                            <button class="btn btn-sm">Save note</button>
+                          </div>
+                        </form>
+                        <form method="post">
+                          <input type="hidden" name="action" value="remove" />
+                          <input type="hidden" name="item" value={i.id} />
+                          <button class="btn btn-sm btn-danger" aria-label={`Remove ${i.label} from this collection`}>
+                            Remove from collection
+                          </button>
+                        </form>
+                      </div>
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {c.mine && gone.length > 0 && (
+          <form method="post" class="mt-4">
+            <input type="hidden" name="action" value="remove" />
+            <input type="hidden" name="item" value={gone[0]!.id} />
+            <button class="btn btn-sm">Remove one record that is no longer public</button>
+          </form>
+        )}
+      </section>
+
+      <section id="timeline" aria-labelledby="timeline-h">
+        <h2 id="timeline-h">Timeline</h2>
+        <p class="mt-2 max-w-[62ch] text-ink-2">Dates come from the records you saved. You can add your own if you name a source.</p>
+        {timeline.length > 0 && (
+          <ol class="mt-6 border-l-2 border-line">
+            {timeline.map((e) => (
+              <li class="relative grid gap-x-8 gap-y-0.5 py-3 pl-6 before:absolute before:top-5 before:-left-[5px] before:size-2 before:rounded-full before:bg-accent md:grid-cols-[10rem_minmax(0,1fr)]">
+                <time datetime={e.on} class="text-sm text-ink-2">
+                  {formatDate(e.on, e.precision)}
+                </time>
+                <div>
+                  <p>{e.title}</p>
+                  <p class="mt-0.5 flex flex-wrap gap-x-4 text-sm text-ink-3">
+                    {e.source ? <a href={e.source.href}>{e.source.label}</a> : <span>Its source is no longer public</span>}
+                    {e.own && <span>Your entry</span>}
+                    {e.own && c.mine && (
+                      <form method="post">
+                        <input type="hidden" name="action" value="entry-remove" />
+                        <input type="hidden" name="entry" value={e.own} />
+                        <button class="text-accent underline underline-offset-2" aria-label={`Remove “${e.title}”`}>
+                          Remove
+                        </button>
+                      </form>
+                    )}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+        {c.mine &&
+          (docs.length > 0 ? (
+            <details class="mt-6" open={Boolean(entry.message)}>
+              <summary class="btn">Add a date</summary>
+              <form method="post" class="mt-5 grid max-w-2xl gap-5" novalidate>
+                <input type="hidden" name="action" value="entry" />
+                <Field name="occurredOn" label="Date" type="date" required value={entry.values['occurredOn']} error={entry.errors['occurredOn']} />
+                <Field
+                  name="title"
+                  id="f-entry-title"
+                  label="What happened"
+                  required
+                  maxlength={300}
+                  value={entry.values['title']}
+                  error={entry.errors['title']}
+                />
+                <Select
+                  name="documentId"
+                  label="Source"
+                  any="Choose one"
+                  required
+                  options={docs.map((d) => ({ value: d.document.id, label: d.document.title }))}
+                  value={entry.values['documentId']}
+                  error={entry.errors['documentId']}
+                  hint="Save a document to this collection to see it here."
+                />
+                <div>
+                  <button class="btn btn-primary">Add date</button>
+                </div>
+              </form>
+            </details>
+          ) : (
+            <p class="mt-5 text-ink-2">Save a document first. Every date needs a source.</p>
+          ))}
+      </section>
+
+      <section id="sources" aria-labelledby="sources-h">
+        <h2 id="sources-h">Sources</h2>
+        {docs.length === 0 ? (
+          <p class="mt-2 text-ink-2">Sources appear here when you save a document or a record that cites one.</p>
+        ) : (
+          <Fragment>
+            <p class="mt-2 text-ink-2">Documents you saved and documents your saved records cite.</p>
+            <p class="mt-4 flex flex-wrap items-center gap-3">
+              <span class="text-sm font-semibold">Download as</span>
+              <a class="btn btn-sm" href={`${here}/export?format=txt`} download>
+                Plain text
+              </a>
+              <a class="btn btn-sm" href={`${here}/export?format=bib`} download>
+                BibTeX
+              </a>
+              <a class="btn btn-sm" href={`${here}/export?format=ris`} download>
+                RIS
+              </a>
+            </p>
+            {news.length > 0 && (
+              <Notice tone="warn" class="mt-5" title="Changed at the source">
+                <ul class="mt-1 grid gap-1">
+                  {news.map((n) => (
+                    <li>
+                      <a href={`/documents/${n.slug}`}>{n.title}</a>, {formatStamp(n.at)}. {n.summary}
+                    </li>
+                  ))}
+                </ul>
+              </Notice>
+            )}
+            <ul class="mt-5 border-t border-line">
+              {docs.map(({ document: d, source }) => (
+                <li class="border-b border-line py-3">
+                  <a href={`/documents/${d.slug}`}>{d.title}</a>
+                  <p class="text-sm text-ink-2">
+                    {DOCUMENT_KIND[d.kind]}, {source.name}
+                    {(d.documentDate ?? d.publishedOn) && `, ${formatDate(d.documentDate ?? d.publishedOn)}`}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </Fragment>
+        )}
+      </section>
+
+      <section id="notes" aria-labelledby="notes-h">
+        <h2 id="notes-h">Notes</h2>
+        {c.mine ? (
+          <Fragment>
+            <form method="post" class="mt-5 grid max-w-3xl gap-6" novalidate>
+              <input type="hidden" name="action" value="details" />
+              <Field
+                name="notes"
+                label="Your findings so far"
+                hint="These appear in the report. Keep apart what a source says and what you conclude."
+                rows={12}
+                maxlength={50000}
+                value={details.values['notes'] ?? c.notes}
+                error={details.errors['notes']}
+              />
+              <Field name="title" label="Collection name" required maxlength={160} value={details.values['title'] ?? c.title} error={details.errors['title']} />
+              <Field
+                name="question"
+                label="Question"
+                optional
+                rows={2}
+                maxlength={400}
+                value={details.values['question'] ?? c.question ?? ''}
+                error={details.errors['question']}
+              />
+              {can(user.role, 'staff.view') && (
+                <fieldset class="grid gap-2">
+                  <legend class="field-label mb-2">Who can read it</legend>
+                  <label class="check">
+                    <input type="radio" name="visibility" value="private" checked={c.visibility === 'private'} />
+                    <span>Only me</span>
+                  </label>
+                  <label class="check">
+                    <input type="radio" name="visibility" value="team" checked={c.visibility === 'team'} />
+                    <span>Me and signed-in staff</span>
+                  </label>
+                </fieldset>
+              )}
+              <div>
+                <button class="btn btn-primary">Save changes</button>
+              </div>
+            </form>
+            <form
+              method="post"
+              class="mt-12 border-t border-line pt-6"
+              data-confirm="Delete this collection, its notes and its timeline? This cannot be undone."
+            >
+              <input type="hidden" name="action" value="delete" />
+              <button class="btn btn-danger">Delete this collection</button>
+            </form>
+          </Fragment>
+        ) : c.notes ? (
+          <p class="mt-4 max-w-[65ch] whitespace-pre-line">{c.notes}</p>
+        ) : (
+          <p class="mt-2 text-ink-2">{c.owner} has not written any notes yet.</p>
+        )}
+      </section>
+    </div>
+  </div>
+</Base>

@@ -1,0 +1,160 @@
+---
+import { z } from 'zod';
+import Empty from '../../components/ui/Empty.astro';
+import Field from '../../components/ui/Field.astro';
+import Notice from '../../components/ui/Notice.astro';
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../domain/roles.ts';
+import { RECORD_TYPE, SUBMISSION_KIND, SUBMISSION_STATE } from '../../domain/vocab.ts';
+import { formatDateTime, formatStamp } from '../../lib/format.ts';
+import { typeSlug } from '../../server/admin.ts';
+import { isEditable } from '../../server/editor.ts';
+import { emptyForm, flash, handleForm, readQuery, requireUser } from '../../server/http.ts';
+import { isPublishable, readRecord } from '../../server/records.ts';
+import { handle, listSubmissions, markDisputed } from '../../server/submissions.ts';
+
+const user = requireUser(Astro.locals, 'submissions.handle');
+const q = readQuery(Astro.url, z.object({ show: z.enum(['open', 'closed']).optional() }));
+const open = q.show !== 'closed';
+let state = emptyForm();
+if (Astro.request.method === 'POST') {
+  const r = await handleForm(
+    Astro.request,
+    z.object({ id: z.uuid(), do: z.enum(['in_review', 'accepted', 'declined', 'dispute']), response: z.string().trim().max(2000).optional() }),
+    async (d) => {
+      if (d.do === 'dispute') {
+        await markDisputed(d.id, user);
+        flash(Astro, 'Readers now see that this record is disputed. It is back in the review queue.');
+      } else {
+        await handle(d.id, user, { state: d.do, response: d.response ?? '' });
+        flash(Astro, d.do === 'in_review' ? 'Marked as in review. The sender can see this.' : 'Answer saved. The sender sees it with their tracking code.');
+      }
+      return Astro.redirect('/admin/requests', 303);
+    },
+  );
+  if (r.response) return r.response;
+  state = r.state;
+  Astro.response.status = 422;
+}
+const rows = await listSubmissions(open ? ['received', 'in_review'] : ['accepted', 'declined']);
+const canDispute = new Map(
+  await Promise.all(
+    rows.map(async ({ submission: s }) => {
+      const type = s.recordType;
+      if (!open || !type || !s.recordId || !isPublishable(type)) return [s.id, false] as const;
+      return [s.id, (await readRecord(type, s.recordId).catch(() => null))?.state === 'published'] as const;
+    }),
+  ),
+);
+---
+
+<Admin
+  title="Public requests"
+  lead="Corrections, disputes and documents sent by readers. We aim to answer disputes within 3 working days and the rest within 10. Disputes come first."
+>
+  <ul class="flex gap-4 pb-3 text-sm">
+    <li>
+      <a href="/admin/requests" aria-current={open ? 'true' : undefined} class={open ? 'font-semibold' : ''}>
+        Open
+      </a>
+    </li>
+    <li>
+      <a href="/admin/requests?show=closed" aria-current={!open ? 'true' : undefined} class={!open ? 'font-semibold' : ''}>
+        Answered
+      </a>
+    </li>
+  </ul>
+  {state.message && (
+    <Notice tone="bad" role="alert" class="mt-6">
+      <p>{state.message}</p>
+    </Notice>
+  )}
+  {rows.length === 0 && (
+    <div class="mt-8">
+      <Empty title={open ? 'No open requests' : 'No answered requests yet'}>
+        <p>{open ? 'New ones appear here when a reader sends the public form.' : 'Requests move here once you accept or decline them.'}</p>
+      </Empty>
+    </div>
+  )}
+  <ul>
+    {rows.map(({ submission: s, handler }) => {
+      const mine = state.values['id'] === s.id;
+      return (
+        <li id={s.id} class="grid gap-x-10 gap-y-5 border-b border-line py-7 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div class="min-w-0">
+            <h2 class="text-lg!">{SUBMISSION_KIND[s.kind]}</h2>
+            <p class="text-sm text-ink-2">
+              Received {formatDateTime(s.createdAt)}, code {s.trackingCode}. {SUBMISSION_STATE[s.state]}
+              {handler && s.handledAt && ` by ${handler}, ${formatStamp(s.handledAt)}`}.
+            </p>
+            {s.recordLabel && (
+              <p class="mt-3">
+                About:{' '}
+                {s.recordId && s.recordType && isEditable(s.recordType) ? (
+                  <a href={`/admin/records/${typeSlug(s.recordType)}/${s.recordId}`}>{s.recordLabel}</a>
+                ) : (
+                  s.recordLabel
+                )}
+                {s.recordType && `, ${RECORD_TYPE[s.recordType].toLowerCase()}`}
+              </p>
+            )}
+            <p class="mt-3 max-w-[65ch] whitespace-pre-line break-words">{s.message}</p>
+            {s.evidenceUrl && (
+              <p class="mt-3 text-sm break-all">
+                Link from the sender, not checked: <span class="select-all">{s.evidenceUrl}</span>
+              </p>
+            )}
+            {(s.contactName || s.contactEmail) && (
+              <p class="mt-3 text-sm text-ink-2">Contact, for this request only: {[s.contactName, s.contactEmail].filter(Boolean).join(', ')}</p>
+            )}
+            {!open && s.response && (
+              <div class="mt-4 border-l-2 border-line pl-4">
+                <p class="text-sm font-semibold">Our answer</p>
+                <p class="whitespace-pre-line">{s.response}</p>
+              </div>
+            )}
+          </div>
+          {open && (
+            <form method="post" class="grid content-start gap-4 bg-wash p-5">
+              <input type="hidden" name="id" value={s.id} />
+              <Field
+                name="response"
+                id={`r-${s.id}`}
+                label="Answer to the sender"
+                hint="They see this with their tracking code."
+                rows={4}
+                maxlength={2000}
+                value={mine ? state.values['response'] : (s.response ?? undefined)}
+                error={mine ? state.errors['response'] : undefined}
+              />
+              <div class="flex flex-wrap gap-2">
+                <button class="btn btn-primary" name="do" value="accepted">
+                  Accept
+                </button>
+                <button class="btn" name="do" value="declined">
+                  Decline
+                </button>
+                {s.state === 'received' && (
+                  <button class="btn btn-quiet" name="do" value="in_review">
+                    Start review
+                  </button>
+                )}
+              </div>
+              {canDispute.get(s.id) && (
+                <div class="border-t border-line pt-4">
+                  <button class="btn btn-sm" name="do" value="dispute">
+                    Mark record as disputed
+                  </button>
+                  <p class="hint mt-2">Readers see a notice on the record while it goes through review again.</p>
+                </div>
+              )}
+              {s.recordId && can(user.role, 'records.edit') && (
+                <p class="hint">To fix the record, open it above and send a change for review. Then answer here.</p>
+              )}
+            </form>
+          )}
+        </li>
+      );
+    })}
+  </ul>
+</Admin>
